@@ -8,22 +8,36 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	toml "github.com/pelletier/go-toml/v2"
+)
+
+// The values PillEnds takes.
+const (
+	PillEndsSquare = "square"
+	PillEndsRound  = "round"
 )
 
 // Config is the persisted application settings. Every field has a default in
 // Default, and Load layers a TOML file over those defaults, so a partial or
 // hand-edited file is fine.
 type Config struct {
-	Theme       string `toml:"theme"`
-	Density     string `toml:"density"`
-	Shadow      bool   `toml:"shadow"`
-	ShowIcons   bool   `toml:"show_icons"`
+	Theme     string `toml:"theme"`
+	Density   string `toml:"density"`
+	Shadow    bool   `toml:"shadow"`
+	ShowIcons bool   `toml:"show_icons"`
+	// PillEnds is how key pills in the connection manager end: "square" (the
+	// default, a padded block that needs no special font) or "round", which
+	// draws Powerline half-circle caps and needs a Nerd Font or a Powerline
+	// patched one.
+	PillEnds    string `toml:"pill_ends"`
 	MaxParallel int    `toml:"max_parallel"`
 	// ScanFileLimit is how many files one folder scan (queuing a folder
 	// transfer, or a mirror) will discover before stopping early. 0 means
@@ -111,6 +125,9 @@ type Layout struct {
 // Profile is a saved connection target: where to connect and as whom.
 // Credentials are deliberately absent — see Known Gaps in docs/handoff.md.
 type Profile struct {
+	// ID is the stable identity of the profile. Load assigns one to profiles
+	// from older files that have none; it reaches disk on the next save.
+	ID        string `toml:"id,omitempty"`
 	Name      string `toml:"name"`
 	Protocol  string `toml:"protocol"`
 	Host      string `toml:"host"`
@@ -125,6 +142,13 @@ type Profile struct {
 	Auth string `toml:"auth,omitempty"`
 	// IdentityFile is an SFTP private-key path; the key itself is never stored.
 	IdentityFile string `toml:"identity_file,omitempty"`
+	// KnownHosts is an SFTP known_hosts path override.
+	KnownHosts string `toml:"known_hosts,omitempty"`
+	// FTPSCAFile and FTPSInsecure are the FTPS certificate settings.
+	FTPSCAFile   string `toml:"ftps_ca_file,omitempty"`
+	FTPSInsecure bool   `toml:"ftps_insecure,omitempty"`
+	// LastUsedUnix is when the profile last connected; 0 means never.
+	LastUsedUnix int64 `toml:"last_used_unix,omitempty"`
 	// Bookmarks are absolute directories on this server that the remote pane
 	// can jump to. go-toml emits a table's keys in declaration order, so
 	// keeping this last leaves the scalars grouped at the top of each
@@ -146,6 +170,7 @@ func Default() Config {
 		Density:                     "compact",
 		Shadow:                      true,
 		ShowIcons:                   true,
+		PillEnds:                    PillEndsSquare,
 		MaxParallel:                 2,
 		ScanFileLimit:               100000,
 		ScanWorkers:                 3,
@@ -183,6 +208,11 @@ func Load(path string) (Config, error) {
 	if err := toml.Unmarshal(data, &cfg); err != nil {
 		return Default(), fmt.Errorf("%w: %v", ErrCorrupt, err)
 	}
+	for i := range cfg.Profiles {
+		if cfg.Profiles[i].ID == "" {
+			cfg.Profiles[i].ID = NewProfileID()
+		}
+	}
 	return cfg, nil
 }
 
@@ -211,4 +241,15 @@ func Save(path string, cfg Config) error {
 		return err
 	}
 	return os.Rename(tmpName, path)
+}
+
+// NewProfileID returns a fresh random profile identifier.
+func NewProfileID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// crypto/rand does not fail on supported platforms; fall back to the
+		// clock so a profile still gets a distinct-enough ID.
+		return fmt.Sprintf("p%x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
 }

@@ -42,6 +42,21 @@ type Target struct {
 	// Bookmarks are absolute directories on this server the remote pane can
 	// jump to, beyond StartPath. They persist with the profile.
 	Bookmarks []string
+	// ID is the stable identity of a saved profile, so host, port or user can
+	// be edited without the profile turning into a different one. Empty for
+	// a target that was never saved (a quick connect or the command line).
+	ID string
+	// KnownHosts is the SFTP known_hosts file to verify against; empty uses
+	// the default one.
+	KnownHosts string
+	// FTPSCAFile is a PEM file to trust for FTPS; FTPSInsecure accepts any
+	// certificate instead, which makes the CA file moot.
+	FTPSCAFile   string
+	FTPSInsecure bool
+	// LastUsed is when the profile last connected, in Unix seconds; 0 means
+	// never. It is bookkeeping about the profile, not part of which server it
+	// is, so SameConnection ignores it.
+	LastUsed int64
 }
 
 // SameConnection reports whether two targets describe the same connection.
@@ -60,7 +75,10 @@ func (t Target) SameConnection(other Target) bool {
 		t.StartPath == other.StartPath &&
 		t.HostKeyPolicy == other.HostKeyPolicy &&
 		t.Auth == other.Auth &&
-		t.IdentityFile == other.IdentityFile
+		t.IdentityFile == other.IdentityFile &&
+		t.KnownHosts == other.KnownHosts &&
+		t.FTPSCAFile == other.FTPSCAFile &&
+		t.FTPSInsecure == other.FTPSInsecure
 }
 
 // SFTP authentication modes for Target.Auth.

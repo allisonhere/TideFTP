@@ -141,11 +141,16 @@ func Target(o Options) (session.Target, error) {
 // the host-key policy so a hand-edited config cannot inject an unknown one.
 func TargetFromProfile(p config.Profile) session.Target {
 	return session.Target{
+		ID:   p.ID,
 		Name: p.Name, Protocol: p.Protocol, Host: p.Host,
 		Port: p.Port, User: p.User, StartPath: p.StartPath,
 		HostKeyPolicy: session.NormalizeHostKeyPolicy(p.HostKeyPolicy),
 		Auth:          session.NormalizeAuth(p.Auth),
 		IdentityFile:  p.IdentityFile,
+		KnownHosts:    p.KnownHosts,
+		FTPSCAFile:    p.FTPSCAFile,
+		FTPSInsecure:  p.FTPSInsecure,
+		LastUsed:      p.LastUsedUnix,
 		// Copied, not shared: the caller's slice must not be written through.
 		Bookmarks: append([]string(nil), p.Bookmarks...),
 	}

@@ -32,11 +32,25 @@ func TestSameConnectionDistinguishesTargets(t *testing.T) {
 		"startPath":     func(tg *Target) { tg.StartPath = "/elsewhere" },
 		"hostKeyPolicy": func(tg *Target) { tg.HostKeyPolicy = HostKeyStrict },
 		"auth":          func(tg *Target) { tg.Auth = AuthPassword },
+		"knownHosts":    func(tg *Target) { tg.KnownHosts = "/tmp/kh" },
+		"ftpsCA":        func(tg *Target) { tg.FTPSCAFile = "/tmp/ca.pem" },
+		"ftpsInsecure":  func(tg *Target) { tg.FTPSInsecure = true },
 	} {
 		other := base
 		mutate(&other)
 		if base.SameConnection(other) {
 			t.Errorf("a differing %s still matched", name)
 		}
+	}
+}
+
+// Which profile a target came from, and when it last connected, are
+// bookkeeping about the profile rather than part of which server it is.
+func TestSameConnectionIgnoresIDAndLastUsed(t *testing.T) {
+	base := Target{Name: "prod", Protocol: "sftp", Host: "web1.example.com", User: "deploy"}
+	other := base
+	other.ID, other.LastUsed = "abc", 1234
+	if !base.SameConnection(other) {
+		t.Fatal("ID/LastUsed made a target stop matching itself")
 	}
 }

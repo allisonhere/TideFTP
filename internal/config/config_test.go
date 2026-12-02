@@ -88,8 +88,8 @@ func TestSaveThenLoadRoundTrips(t *testing.T) {
 		// back as an empty slice.
 		LocalBookmarks: []string{"/home/bob/projects", "/etc/nginx"},
 		Profiles: []Profile{
-			{Name: "bob@ftp.example.com (sftp)", Protocol: "sftp", Host: "ftp.example.com", Port: 2222, User: "bob", StartPath: "/home/bob", IdentityFile: "/home/bob/.ssh/custom_key", Bookmarks: []string{"/var/www", "/var/log/nginx"}},
-			{Name: "locked-down", Protocol: "sftp", Host: "secure.example.com", Port: 22, User: "ops", StartPath: "/srv", HostKeyPolicy: "strict", Auth: "password"},
+			{ID: "p1", Name: "bob@ftp.example.com (sftp)", Protocol: "sftp", Host: "ftp.example.com", Port: 2222, User: "bob", StartPath: "/home/bob", IdentityFile: "/home/bob/.ssh/custom_key", KnownHosts: "/home/bob/.ssh/kh", LastUsedUnix: 1700000000, Bookmarks: []string{"/var/www", "/var/log/nginx"}},
+			{ID: "p2", Name: "locked-down", Protocol: "sftp", Host: "secure.example.com", Port: 22, User: "ops", StartPath: "/srv", HostKeyPolicy: "strict", Auth: "password"},
 		},
 	}
 	if err := Save(path, want); err != nil {
@@ -167,5 +167,38 @@ func TestResolveFallsBackToHome(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("Resolve = %+v, want %+v", got, want)
+	}
+}
+
+// Profiles from before IDs existed get one on load, and it is stable once saved.
+func TestLoadAssignsProfileIDsAndKeepsThem(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	old := "[[profiles]]\nname = \"web\"\nprotocol = \"sftp\"\nhost = \"web1.example.com\"\nport = 22\nuser = \"deploy\"\nstart_path = \"\"\n"
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := cfg.Profiles[0].ID
+	if id == "" {
+		t.Fatal("a profile from an older config was not given an ID")
+	}
+	cfg.Profiles[0].KnownHosts = "/tmp/kh"
+	cfg.Profiles[0].FTPSInsecure = true
+	cfg.Profiles[0].LastUsedUnix = 42
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(again.Profiles, cfg.Profiles) {
+		t.Fatalf("round trip = %+v, want %+v", again.Profiles, cfg.Profiles)
+	}
+	if again.Profiles[0].ID != id {
+		t.Fatalf("ID changed across save/load: %q -> %q", id, again.Profiles[0].ID)
 	}
 }

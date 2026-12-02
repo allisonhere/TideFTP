@@ -461,6 +461,17 @@ func (a App) dial(target session.Target, creds session.Credentials, c *connFlags
 		} else if creds.IdentityFile == "" {
 			creds.IdentityFile = target.IdentityFile
 		}
+		if c.knownHosts == "" && creds.KnownHostsPath == "" {
+			creds.KnownHostsPath = target.KnownHosts
+		}
+	}
+	if session.IsFTPS(target.Protocol) {
+		if c.ftpsCA == "" && creds.FTPSCAFile == "" {
+			creds.FTPSCAFile = target.FTPSCAFile
+		}
+		if !c.ftpsInsecure {
+			creds.FTPSInsecure = creds.FTPSInsecure || target.FTPSInsecure
+		}
 	}
 	dialer, err := a.Dial(connect.Options{
 		Protocol: target.Protocol, Identity: c.identity, KnownHosts: c.knownHosts,
