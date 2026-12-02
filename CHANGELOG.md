@@ -7,7 +7,62 @@ feature batches and may change behaviour.
 
 ## Unreleased
 
+### Changed
+
+- **A new connection manager.** `c` now opens one searchable list instead of a
+  picker plus a form. On a terminal at least 96 columns wide it is two panes:
+  the list on the left and, on the right, a card for the highlighted server or
+  the editor while you change it (narrower terminals keep a single column).
+  The panel keeps one height throughout. The most recently used server comes
+  first, with a marker on the one you are connected to. `/` starts a search
+  that narrows the list; while searching no letter is a command. Paste
+  `sftp://user@host:22/path` (or `user@host`) to connect without saving; a
+  paste starts the search by itself. `enter` connects, `→` (or `ctrl+e`) moves
+  to the right pane and edits, `ctrl+←` (or `esc`) comes back to the list,
+  `ctrl+n` makes a new connection, `ctrl+d` duplicates, and `ctrl+x` deletes
+  after asking.
+- **A calmer editor.** New connections start blank instead of copying the
+  server you are on. Enter walks the fields and a "Save & connect" row (or
+  `ctrl+g`) ends the form; `ctrl+s` saves and `ctrl+t` tests the connection
+  without saving or touching your session. Host keys and certificate options
+  sit behind an Advanced row, and a bad field is focused for you. Pickers
+  change with the arrow keys and space; `h`/`j`/`k`/`l` no longer do anything
+  there.
+- **Import from `~/.ssh/config`.** `alt+i` in the list (shown as `⌥I` in the
+  footer; `ctrl+i` can't be used because a terminal sends it as `tab`) reads
+  your SSH config (honoring `Include`, `Host *` defaults and `IdentityFile`)
+  and saves the hosts you tick.
+- **A pill footer.** The manager's key hints are key pills with the action
+  beside them, as in TideMail's compose footer: connect is tinted green, and
+  esc and delete are tinted red. They are padded blocks by default, which need
+  no special font; Settings → Pill ends switches to rounded Powerline caps
+  (they need a Nerd Font or a Powerline-patched one). With icons off you get
+  `[brackets]`.
+- **Test connection, in color.** A "Test connection" row (or `ctrl+t`) tries
+  the connection without saving it or touching your session, and reports in a
+  green pill (`✓ Connected`, with how long it took) or a red one (`✗ Failed`,
+  with the reason). A yellow pill covers a pending test or a host key that
+  still needs your approval.
+- **Profiles have an identity of their own.** Editing a server's host, port
+  or user now edits that profile instead of creating a second one. Known
+  Hosts, the FTPS verify setting and the CA file are saved with the profile
+  (and honoured by `--profile` on the command line), and each profile
+  remembers when it was last used. Existing profiles are upgraded the first
+  time the config is saved.
+
 ### Fixed
+
+- **Typing `q` closed the connection form (#11).** Every printable key now
+  goes into the field you are typing in.
+- **Pasted line breaks stay out of fields.** A pasted password or host with a
+  trailing newline kept that newline, which made the login fail. Pasting into
+  the connection editor, rename/new-folder prompts, filter, command palette and
+  help search now drops control characters.
+- **A stored password could land in the wrong profile's form.** A slow keyring
+  reply for one profile could fill in the form opened next. Replies are now
+  matched to the form that asked.
+- **Deleting a profile no longer forgets a shared password.** Two profiles for
+  the same account share one keyring entry; it is kept until the last one goes.
 
 - **SFTP password auth is remembered (#6).** A saved SFTP profile set to
   password auth no longer reopens as agent/key. Connecting to it from the

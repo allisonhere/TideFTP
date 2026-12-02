@@ -19,7 +19,7 @@ import (
 // prompt for, edit, or keep in step with a directory that moved.
 
 // bookmarkDeleteWindow is how long a first `d` in the picker stays armed. It
-// matches the server list's window; see serverDeleteWindow for the reasoning.
+// matches the window the connect editor's delete uses (connectDeleteWindow).
 const bookmarkDeleteWindow = 5 * time.Second
 
 // bookmarksFor returns pane's bookmarks and whether that list can be written
@@ -201,7 +201,7 @@ func (m *Model) deleteBookmarkAt(idx int) tea.Cmd {
 }
 
 // bookmarkArmedFor reports whether a first `d` armed exactly this row and has
-// not yet lapsed. As in the server list, the index is part of the state: an
+// not yet lapsed. The index is part of the state: an
 // arming must not follow the cursor onto a row the user never armed.
 func (m Model) bookmarkArmedFor(index int) bool {
 	return m.bookmarkDeleteIndex == index && time.Now().Before(m.bookmarkDeleteExpiry)

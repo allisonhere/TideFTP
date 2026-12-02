@@ -56,7 +56,7 @@ const (
 	overlayHostKey
 	overlayCommandPalette
 	overlayFileAction
-	overlayServerList
+	overlayConnections
 	overlayPreview
 	overlaySync
 	overlayQuitConfirm
@@ -265,26 +265,27 @@ type Model struct {
 	target  session.Target
 
 	// profiles are the user's saved connection targets, loaded from config on
-	// startup and offered by the connect form's Profile field. They are
+	// startup and listed by the connections manager. They are
 	// distinct from targets: targets is what to auto-connect to at startup
 	// (from --host or the demo adapter), profiles is what the user chose to
 	// keep for later.
 	profiles []session.Target
 
-	// Connect form state, editable while the connect overlay is open.
+	// Connection editor state, editable while the connect overlay is open.
 	connectForm           connectFormValue
 	connectField          connectField
 	connectCursor         int
 	connectIdentityBrowse bool
 	connectIdentityPane   filePane
-	serverListCursor      int
-	// serverDeleteIndex is the profile a first `d` has armed for deletion,
-	// and serverDeleteExpiry when that arming lapses. -1 means nothing is
-	// armed. The index is part of the state, not just a flag: arming is
-	// per-row, so moving the cursor between the two presses arms the new row
-	// rather than deleting a profile the user never armed.
-	serverDeleteIndex  int
-	serverDeleteExpiry time.Time
+	// connectCredToken and connectTestSeq only ever grow, across forms: a
+	// password lookup or test connection started for one form must never be
+	// mistaken for the answer to a later one.
+	connectCredToken int
+	connectTestSeq   int
+	// conns is the connections list's state. sshConfigPath overrides where
+	// "import from ssh config" reads; empty means ~/.ssh/config.
+	conns         connectionsState
+	sshConfigPath string
 	// localBookmarks are the local pane's saved directories. Remote bookmarks
 	// ride on the matching profile in m.profiles, but the local list belongs
 	// to no server, so it is held whole here — snapshotConfig rebuilds the
@@ -296,7 +297,7 @@ type Model struct {
 	bookmarkPane   paneID
 	bookmarkCursor int
 	// bookmarkDeleteIndex and bookmarkDeleteExpiry arm a two-press delete,
-	// exactly as the server list's pair does.
+	// like the connect editor's ctrl+x does.
 	bookmarkDeleteIndex  int
 	bookmarkDeleteExpiry time.Time
 	commandQuery         string
@@ -420,6 +421,9 @@ type Model struct {
 	density     tideui.Density
 	shadow      bool
 	showIcons   bool
+	// pillRound draws key pills with rounded Powerline caps instead of square
+	// ends; see config.Config.PillEnds.
+	pillRound bool
 	// omarchySig / omarchyWatching drive the "match-omarchy" theme's
 	// live-follow poll (see omarchy_theme.go): omarchySig is the last-seen
 	// Omarchy signature, omarchyWatching guards against a second poll loop.
@@ -560,6 +564,7 @@ func NewModel(local vfs.FS, dialer session.Dialer, targets []session.Target, cfg
 		density:                     density,
 		shadow:                      cfg.Shadow,
 		showIcons:                   cfg.ShowIcons,
+		pillRound:                   cfg.PillEnds == config.PillEndsRound,
 		editorSetting:               cfg.Editor,
 		verifyChecksums:             cfg.VerifyChecksums,
 		autoReconnect:               cfg.AutoReconnect,
@@ -570,7 +575,6 @@ func NewModel(local vfs.FS, dialer session.Dialer, targets []session.Target, cfg
 		bottomSplit:                 tideui.NewPaneRatio(tideui.PaneRatioOptions{Initial: cfg.Layout.BottomSplit, Min: 0.15, Max: 0.50, Step: 0.03}),
 		save:                        save,
 		creds:                       creds,
-		serverDeleteIndex:           -1,
 		localBookmarks:              append([]string(nil), cfg.LocalBookmarks...),
 		bookmarkDeleteIndex:         -1,
 		version:                     currentVersion,
@@ -604,6 +608,14 @@ func NewModel(local vfs.FS, dialer session.Dialer, targets []session.Target, cfg
 // --transfer-lab, which also selects the demo adapter.
 func (m *Model) EnableTransferLab() { m.transferLab = true }
 
+// pillEndsName is the config value for the pill ends setting.
+func pillEndsName(round bool) string {
+	if round {
+		return config.PillEndsRound
+	}
+	return config.PillEndsSquare
+}
+
 // snapshotConfig captures the current settings for persistence.
 func (m Model) snapshotConfig() config.Config {
 	return config.Config{
@@ -611,6 +623,7 @@ func (m Model) snapshotConfig() config.Config {
 		Density:                     string(m.density),
 		Shadow:                      m.shadow,
 		ShowIcons:                   m.showIcons,
+		PillEnds:                    pillEndsName(m.pillRound),
 		MaxParallel:                 m.maxParallel,
 		ScanFileLimit:               m.scanFileLimit,
 		ScanWorkers:                 m.scanWorkers,
@@ -637,7 +650,15 @@ func (m Model) snapshotConfig() config.Config {
 // profilesFromConfig converts persisted profiles into the session.Target shape
 // the connect form and dialer use.
 func profilesFromConfig(profiles []config.Profile) []session.Target {
-	return connect.TargetFromProfiles(profiles)
+	targets := connect.TargetFromProfiles(profiles)
+	// A profile from a config that never went through config.Load (a test, a
+	// hand-built Config) still needs an identity.
+	for i := range targets {
+		if targets[i].ID == "" {
+			targets[i].ID = config.NewProfileID()
+		}
+	}
+	return targets
 }
 
 // profilesToConfig converts saved connection targets into the config schema
@@ -649,11 +670,16 @@ func profilesToConfig(targets []session.Target) []config.Profile {
 	profiles := make([]config.Profile, len(targets))
 	for i, t := range targets {
 		profiles[i] = config.Profile{
+			ID:   t.ID,
 			Name: t.Name, Protocol: t.Protocol, Host: t.Host,
 			Port: t.Port, User: t.User, StartPath: t.StartPath,
 			HostKeyPolicy: session.NormalizeHostKeyPolicy(t.HostKeyPolicy),
 			Auth:          session.NormalizeAuth(t.Auth),
 			IdentityFile:  t.IdentityFile,
+			KnownHosts:    t.KnownHosts,
+			FTPSCAFile:    t.FTPSCAFile,
+			FTPSInsecure:  t.FTPSInsecure,
+			LastUsedUnix:  t.LastUsed,
 			Bookmarks:     append([]string(nil), t.Bookmarks...),
 		}
 	}
@@ -768,7 +794,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.requestListing(msg.pane, m.filePaneByID(msg.pane).path, listingRefresh)
 	case storedCredentialMsg:
-		if msg.token != m.connectForm.credToken {
+		if msg.token != m.connectCredToken {
 			return m, nil // superseded by a later profile selection
 		}
 		if msg.err != nil {
@@ -854,9 +880,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				PasswordOnly: msg.target.Protocol == session.ProtocolSFTP,
 			})
 		}
-		cmd := m.openConnectFormFor(msg.target, connectFieldPassword)
+		cmd := m.openConnectFormFromList(msg.target, connectFieldPassword)
 		m.setStatus("enter password for " + msg.target.Label())
 		return m, cmd
+	case connTestMsg:
+		m.applyConnTest(msg)
+		return m, nil
+	case sshImportMsg:
+		m.applySSHImport(msg)
+		return m, nil
 	case credentialSyncMsg:
 		// Success says nothing new: the "saved profile"/"deleted profile"
 		// status set synchronously already covers it, and this must not
@@ -1091,8 +1123,8 @@ func (m Model) updateKey(msg tea.KeyMsg) (result tea.Model, cmd tea.Cmd) {
 	if m.overlay == overlayFileAction {
 		return m, m.handleFileActionKey(msg)
 	}
-	if m.overlay == overlayServerList {
-		return m, m.handleServerListKey(msg)
+	if m.overlay == overlayConnections {
+		return m, m.handleConnectionsKey(msg)
 	}
 	if m.overlay == overlayBookmarks {
 		return m, m.handleBookmarksKey(msg)
@@ -1271,7 +1303,7 @@ func (m Model) updateKey(msg tea.KeyMsg) (result tea.Model, cmd tea.Cmd) {
 	case "r":
 		cmd = m.refresh()
 	case "c":
-		cmd = m.openServerList()
+		cmd = m.openConnections()
 	case "b":
 		cmd = m.openBookmarks()
 	case "B":
@@ -1396,8 +1428,19 @@ func (m *Model) connect(target session.Target, creds session.Credentials) tea.Cm
 // by an auto-reconnect redial, which must not cancel the campaign it is
 // part of.
 func (m *Model) connectFor(target session.Target, creds session.Credentials) tea.Cmd {
-	if target.Protocol == session.ProtocolSFTP && creds.IdentityFile == "" {
-		creds.IdentityFile = target.IdentityFile
+	if target.Protocol == session.ProtocolSFTP {
+		if creds.IdentityFile == "" {
+			creds.IdentityFile = target.IdentityFile
+		}
+		if creds.KnownHostsPath == "" {
+			creds.KnownHostsPath = target.KnownHosts
+		}
+	}
+	if session.IsFTPS(target.Protocol) {
+		if creds.FTPSCAFile == "" {
+			creds.FTPSCAFile = target.FTPSCAFile
+		}
+		creds.FTPSInsecure = creds.FTPSInsecure || target.FTPSInsecure
 	}
 	cmds := []tea.Cmd{}
 	if m.conn != nil {
@@ -1484,6 +1527,9 @@ func (m *Model) applyConnected(msg connectedMsg) tea.Cmd {
 		// the graph covers everything this connection did.
 		m.startStatsSampling(),
 		m.requestListing(paneRemote, openPath, listingNavigate),
+	}
+	if used := m.markProfileUsed(msg.target.ID); used != nil {
+		cmds = append(cmds, used)
 	}
 	if recovery := m.startInterruptedRecovery(); recovery != nil {
 		cmds = append(cmds, recovery)

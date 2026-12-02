@@ -1,17 +1,25 @@
 package ui
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"tideftp/internal/config"
 	"tideftp/internal/credstore"
 	"tideftp/internal/domain"
 	"tideftp/internal/session"
 )
 
-// connectField names one editable field in the connect form, in display order.
+// connectField names one row of the connection editor, in display order. Most
+// are editable fields; connectFieldAdvanced is the toggle that reveals the
+// rarely-used ones, connectFieldTest tries the connection without saving it, and
+// connectFieldAction is the "save & connect" row that ends the form.
 type connectField int
 
 const (
@@ -25,11 +33,14 @@ const (
 	connectFieldRemember
 	connectFieldIdentity
 	connectFieldKeyPassphrase
+	connectFieldPath
+	connectFieldAdvanced
 	connectFieldKnownHosts
 	connectFieldHostKeyPolicy
 	connectFieldFTPSVerify
 	connectFieldFTPSCA
-	connectFieldPath
+	connectFieldTest
+	connectFieldAction
 	connectFieldCount
 )
 
@@ -82,18 +93,32 @@ func hostKeyPolicyValue(index int) string {
 
 const connectIdentityBrowserHeight = 10
 
-// connectFormValue holds the connect form's field values. Protocol is an index
-// into connectProtocols; the remaining fields, including name, are free text.
-// Which saved profile (if any) is being edited is not tracked here — the
-// server list owns that, and ctrl+x matches by targetKey.
+// connectDeleteWindow is how long a first ctrl+x stays armed.
+const connectDeleteWindow = 5 * time.Second
+
+// connectFormValue holds the editor's field values. Protocol is an index into
+// connectProtocols; the remaining fields, including name, are free text.
 //
 // fresh marks a free-text field as still showing what it was prefilled with —
-// from the current target or a loaded profile — rather than something the
-// user typed. The first character typed into a fresh field replaces its
-// value instead of being inserted into it, the way selecting a form field's
-// whole text before typing over it would; any other edit (backspace, delete,
-// ctrl+u) marks it not fresh, so typing again only ever inserts.
+// from a saved profile — rather than something the user typed. The first
+// character typed into a fresh field replaces its value instead of being
+// inserted into it, the way selecting a form field's whole text before typing
+// over it would; any other edit (backspace, delete, ctrl+u) marks it not
+// fresh, so typing again only ever inserts.
 type connectFormValue struct {
+	// id is the saved profile being edited; empty for a connection that has
+	// not been saved yet. It is what makes "edit" mean edit: host, port and
+	// user can change without the profile becoming a different one.
+	id string
+	// quick marks a one-off connection typed into the list's search line:
+	// connecting from the editor does not save it (ctrl+s does).
+	quick bool
+	// returnToList sends esc back to the connections list rather than
+	// closing everything, when the editor was opened from it.
+	returnToList bool
+	// advanced reveals the host-key and certificate fields.
+	advanced bool
+
 	name          string
 	protocol      int
 	host          string
@@ -111,11 +136,16 @@ type connectFormValue struct {
 	path          string
 	fresh         [connectFieldCount]bool
 
-	// credToken guards an in-flight credstore lookup (see
-	// beginCredentialLookup): a reply whose token no longer matches this one
-	// belongs to a profile selection the user has since moved past, and is
-	// dropped rather than clobbering newer form state.
-	credToken int
+	// note is the editor's own message (test results, a delete waiting for
+	// its second press), shown instead of the global status as a colored
+	// pill, noteLabel, in front of the text. noteLabel is empty for no note.
+	note      string
+	noteLabel string
+	noteTone  pillTone
+	// testing is true while a test connection is in flight.
+	testing bool
+	// deleteExpiry is when a first ctrl+x stops being armed.
+	deleteExpiry time.Time
 }
 
 // authIndex maps a persisted Target.Auth onto the Auth picker.
@@ -145,16 +175,23 @@ func (m Model) connectAuthMode() string {
 	return connectAuthChoices[m.connectForm.auth]
 }
 
+// connectHasAdvanced reports whether the current protocol has any advanced
+// fields to reveal. Plain FTP has none.
+func (m Model) connectHasAdvanced() bool {
+	protocol := connectProtocols[m.connectForm.protocol]
+	return protocol == session.ProtocolSFTP || session.IsFTPS(protocol)
+}
+
 // connectFieldVisible reports whether field is shown and reachable in the
-// form's current state. Auth, Identity, and KnownHosts only matter for
-// SFTP; Identity only when the resolved auth mode actually offers a key
+// form's current state. Auth, Identity, and the host-key fields only matter
+// for SFTP; Identity only when the resolved auth mode actually offers a key
 // (there is nothing to name a key file for if the connection will
 // authenticate with a password); Password only when the resolved auth mode
 // uses one; Remember only alongside Password, and only when a credstore was
 // actually wired in — offering to remember a password nothing can store it
-// would just be confusing; FTPSVerify and FTPSCA only matter for FTPS, and
-// FTPSCA only when Verify is not already "insecure" — a CA to trust is moot
-// once every certificate is accepted anyway.
+// would just be confusing; the certificate fields only matter for FTPS, and
+// the CA file only when Verify is not already "insecure". The fields behind
+// the Advanced toggle are reachable only while it is open.
 func (m Model) connectFieldVisible(field connectField) bool {
 	protocol := connectProtocols[m.connectForm.protocol]
 	switch field {
@@ -168,14 +205,14 @@ func (m Model) connectFieldVisible(field connectField) bool {
 		return protocol == "sftp" && m.connectAuthMode() != "password"
 	case connectFieldKeyPassphrase:
 		return protocol == "sftp" && m.connectAuthMode() != "password"
-	case connectFieldKnownHosts:
-		return protocol == "sftp"
-	case connectFieldHostKeyPolicy:
-		return protocol == "sftp"
+	case connectFieldAdvanced:
+		return m.connectHasAdvanced()
+	case connectFieldKnownHosts, connectFieldHostKeyPolicy:
+		return protocol == "sftp" && m.connectForm.advanced
 	case connectFieldFTPSVerify:
-		return session.IsFTPS(protocol)
+		return session.IsFTPS(protocol) && m.connectForm.advanced
 	case connectFieldFTPSCA:
-		return session.IsFTPS(protocol) && connectFTPSVerifyChoices[m.connectForm.ftpsVerify] != "insecure"
+		return session.IsFTPS(protocol) && m.connectForm.advanced && connectFTPSVerifyChoices[m.connectForm.ftpsVerify] != "insecure"
 	default:
 		return true
 	}
@@ -205,9 +242,9 @@ func (m Model) credentialsFromForm() session.Credentials {
 	return creds
 }
 
-// profileKey identifies which saved profile a target belongs to: protocol,
-// host, port, and user together name an account on a server. StartPath and
-// Name can change without it becoming a different profile.
+// profileKey identifies an account on a server: protocol, host, port, and
+// user together. A profile's own identity is its ID; this is what a stored
+// password and a command-line target are matched by.
 type profileKey struct {
 	protocol, host string
 	port           int
@@ -227,9 +264,27 @@ func credentialKey(t session.Target) string {
 	return credstore.Key(k.protocol, k.host, k.port, k.user)
 }
 
-// profileIndexOf returns the index of the saved profile matching target's key
-// (protocol/host/port/user), or -1 if there is none.
+// profileIndexByID returns the index of the saved profile with this ID, or -1.
+func (m Model) profileIndexByID(id string) int {
+	if id == "" {
+		return -1
+	}
+	for i, p := range m.profiles {
+		if p.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// profileIndexOf returns the index of the saved profile target belongs to, or
+// -1. A target that carries an ID is matched by it alone. One that does not —
+// dialled from the command line — is matched by account, so bookmarks made
+// during such a session land on the profile for the same server.
 func (m Model) profileIndexOf(target session.Target) int {
+	if target.ID != "" {
+		return m.profileIndexByID(target.ID)
+	}
 	key := targetKey(target)
 	for i, p := range m.profiles {
 		if targetKey(p) == key {
@@ -237,6 +292,17 @@ func (m Model) profileIndexOf(target session.Target) int {
 		}
 	}
 	return -1
+}
+
+// otherProfileUsesKey reports whether a profile other than exceptID is for the
+// same account as key, and so shares its stored password.
+func (m Model) otherProfileUsesKey(key profileKey, exceptID string) bool {
+	for _, p := range m.profiles {
+		if p.ID != exceptID && targetKey(p) == key {
+			return true
+		}
+	}
+	return false
 }
 
 // markConnectFieldsFresh flags the given fields as showing a prefilled value
@@ -256,21 +322,31 @@ func protocolIndex(protocol string) int {
 	return 0
 }
 
-// openConnectForm shows the connect form prefilled from the current target
-// (or the first known one) so it is never blank, focused on the first field.
+// openConnectForm opens the editor on a blank new connection.
 func (m *Model) openConnectForm() tea.Cmd {
-	src := m.target
-	if src.Host == "" && len(m.targets) > 0 {
-		src = m.targets[0]
-	}
-	return m.openConnectFormFor(src, connectFieldName)
+	return m.openConnectFormFor(session.Target{Protocol: session.ProtocolSFTP}, connectFieldName)
 }
 
-// openConnectFormFor shows the connect form prefilled from src, with focus on
-// the given field. The server list uses it to edit a specific saved profile,
-// or to drop into the Password field when a direct connect needs one.
+// advancedIsCustom reports whether src sets anything behind the Advanced
+// toggle, so a profile that depends on a custom CA or known_hosts file does
+// not hide that from the person editing it.
+func advancedIsCustom(src session.Target) bool {
+	if session.IsFTPS(src.Protocol) {
+		return src.FTPSCAFile != "" || src.FTPSInsecure
+	}
+	if src.Protocol == session.ProtocolSFTP || src.Protocol == "" {
+		return src.KnownHosts != "" || session.NormalizeHostKeyPolicy(src.HostKeyPolicy) != session.HostKeyAsk
+	}
+	return false
+}
+
+// openConnectFormFor shows the editor prefilled from src, with focus on the
+// given field. A src carrying an ID edits that saved profile; one without is
+// a new connection. A brand-new src has no stored password to look up.
 func (m *Model) openConnectFormFor(src session.Target, focus connectField) tea.Cmd {
 	m.connectForm = connectFormValue{
+		id:            src.ID,
+		advanced:      advancedIsCustom(src),
 		name:          src.Name,
 		protocol:      protocolIndex(src.Protocol),
 		host:          src.Host,
@@ -279,16 +355,33 @@ func (m *Model) openConnectFormFor(src session.Target, focus connectField) tea.C
 		hostKeyPolicy: hostKeyPolicyIndex(src.HostKeyPolicy),
 		auth:          authIndex(src.Auth),
 		identity:      src.IdentityFile,
+		knownHosts:    src.KnownHosts,
+		ftpsCA:        src.FTPSCAFile,
+		ftpsVerify:    boolToIndex(src.FTPSInsecure),
 	}
 	if src.Port != 0 {
 		m.connectForm.port = strconv.Itoa(src.Port)
 	}
-	m.markConnectFieldsFresh(connectFieldName, connectFieldHost, connectFieldPort, connectFieldUsername, connectFieldPath, connectFieldIdentity)
+	m.markConnectFieldsFresh(connectFieldName, connectFieldHost, connectFieldPort, connectFieldUsername, connectFieldPath, connectFieldIdentity, connectFieldKnownHosts, connectFieldFTPSCA)
 	m.connectField = focus
 	m.connectCursor = 0
 	m.connectIdentityBrowse = false
 	m.overlay = overlayConnect
+	if src.Host == "" {
+		// Nothing to look up for a blank form; invalidate any lookup still in
+		// flight for the form it replaced.
+		m.connectCredToken++
+		return nil
+	}
 	return m.beginCredentialLookup(src)
+}
+
+// openConnectFormFromList is openConnectFormFor for the connections list: esc
+// goes back to it.
+func (m *Model) openConnectFormFromList(src session.Target, focus connectField) tea.Cmd {
+	cmd := m.openConnectFormFor(src, focus)
+	m.connectForm.returnToList = true
+	return cmd
 }
 
 func connectFieldLabel(field connectField) string {
@@ -322,7 +415,33 @@ func connectFieldLabel(field connectField) string {
 	case connectFieldFTPSCA:
 		return "CA File"
 	case connectFieldPath:
-		return "Path"
+		return "Start Path"
+	case connectFieldAdvanced:
+		return "Advanced"
+	case connectFieldTest:
+		return "Test connection"
+	case connectFieldAction:
+		return ""
+	}
+	return ""
+}
+
+// connectFieldPlaceholder is what an empty, unfocused field shows so that
+// "blank" reads as a default rather than a mistake.
+func (m Model) connectFieldPlaceholder(field connectField) string {
+	switch field {
+	case connectFieldName:
+		return "auto"
+	case connectFieldPort:
+		return fmt.Sprintf("default %d", session.DefaultPort(connectProtocols[m.connectForm.protocol]))
+	case connectFieldPath:
+		return "/"
+	case connectFieldIdentity:
+		return "agent / default keys"
+	case connectFieldKnownHosts:
+		return "default"
+	case connectFieldFTPSCA:
+		return "system roots"
 	}
 	return ""
 }
@@ -359,6 +478,11 @@ func (m Model) connectFieldValue(field connectField) string {
 		return m.connectForm.ftpsCA
 	case connectFieldPath:
 		return m.connectForm.path
+	case connectFieldAdvanced:
+		if m.connectForm.advanced {
+			return "hide"
+		}
+		return "show"
 	}
 	return ""
 }
@@ -388,11 +512,11 @@ func (m *Model) setConnectFieldValue(field connectField, value string) {
 	}
 }
 
-// connectChoiceField reports whether the given field is a cycled picker rather
-// than free text.
+// connectChoiceField reports whether the given row is a cycled picker, a
+// toggle or the action row rather than free text.
 func connectChoiceField(field connectField) bool {
 	switch field {
-	case connectFieldProtocol, connectFieldAuth, connectFieldRemember, connectFieldHostKeyPolicy, connectFieldFTPSVerify:
+	case connectFieldProtocol, connectFieldAuth, connectFieldRemember, connectFieldHostKeyPolicy, connectFieldFTPSVerify, connectFieldAdvanced, connectFieldTest, connectFieldAction:
 		return true
 	default:
 		return false
@@ -422,15 +546,20 @@ func (m Model) connectFieldDisplay(field connectField) string {
 		runes = append(runes[:cur], append([]rune{'|'}, runes[cur:]...)...)
 		return string(runes)
 	}
+	if value == "" && !connectChoiceField(field) {
+		if hint := m.connectFieldPlaceholder(field); hint != "" {
+			return "(" + hint + ")"
+		}
+	}
 	return value
 }
 
 // moveConnectField steps to the next (or previous) visible field, skipping
-// over Auth/Password when the current auth mode hides them.
+// over rows the current protocol and auth mode hide.
 func (m *Model) moveConnectField(delta int) {
 	n := int(connectFieldCount)
 	next := m.connectField
-	for i := 0; i < n; i++ {
+	for range n {
 		next = connectField((int(next) + delta + n) % n)
 		if m.connectFieldVisible(next) {
 			break
@@ -438,6 +567,12 @@ func (m *Model) moveConnectField(delta int) {
 	}
 	m.connectField = next
 	m.connectCursor = len([]rune(m.connectFieldValue(m.connectField)))
+}
+
+// focusConnectField puts focus on field, and the caret at the end of its text.
+func (m *Model) focusConnectField(field connectField) {
+	m.connectField = field
+	m.connectCursor = len([]rune(m.connectFieldValue(field)))
 }
 
 func (m *Model) moveConnectCursor(delta int) {
@@ -461,6 +596,8 @@ func (m *Model) cycleConnectChoice(delta int) tea.Cmd {
 		m.connectForm.hostKeyPolicy = (m.connectForm.hostKeyPolicy + delta + n) % n
 	case connectFieldRemember:
 		m.connectForm.remember = !m.connectForm.remember
+	case connectFieldAdvanced:
+		m.connectForm.advanced = !m.connectForm.advanced
 	}
 	return nil
 }
@@ -532,10 +669,8 @@ func (m *Model) openConnectIdentityBrowser() {
 func (m *Model) navigateConnectIdentityParent() tea.Cmd {
 	parent := m.localFS.Parent(m.connectIdentityPane.path)
 	if parent == m.connectIdentityPane.path {
-		m.setStatus("already at filesystem root")
 		return nil
 	}
-	m.setStatus("browsing " + parent)
 	return m.navigateTo(paneIdentity, parent)
 }
 
@@ -599,43 +734,98 @@ func (m *Model) handleConnectIdentityBrowseKey(msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
-// targetFromForm validates the form's Protocol/Host/Port/Username/Path fields
-// and builds the target they describe. On a validation failure it sets the
-// form's error and returns ok=false.
+// setFormNote sets the editor's message: a colored pill saying what happened,
+// and the detail beside it. An empty label clears it.
+func (m *Model) setFormNote(tone pillTone, label, text string) {
+	m.connectForm.note, m.connectForm.noteLabel, m.connectForm.noteTone = text, label, tone
+}
+
+// formError reports a validation failure and moves focus to the field at
+// fault, so the message and the thing to fix are in the same place.
+func (m *Model) formError(field connectField, message string) {
+	m.setError(message)
+	m.focusConnectField(field)
+}
+
+// targetFromForm validates the form and builds the target it describes. On a
+// validation failure it sets the form's error, focuses the offending field,
+// and returns ok=false.
 func (m *Model) targetFromForm() (session.Target, bool) {
+	m.setFormNote(toneNeutral, "", "")
 	host := strings.TrimSpace(m.connectForm.host)
 	if host == "" {
-		m.setError("host is required")
+		m.formError(connectFieldHost, "host is required")
 		return session.Target{}, false
 	}
 	port := 0
 	if p := strings.TrimSpace(m.connectForm.port); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n <= 0 || n > 65535 {
-			m.setError("port must be a number 1-65535")
+			m.formError(connectFieldPort, "port must be a number 1-65535")
 			return session.Target{}, false
 		}
 		port = n
 	}
-	identity := ""
-	if connectProtocols[m.connectForm.protocol] == session.ProtocolSFTP {
-		identity = strings.TrimSpace(m.connectForm.identity)
-	}
-	return session.Target{
-		IdentityFile:  identity,
+	protocol := connectProtocols[m.connectForm.protocol]
+	target := session.Target{
+		ID:            m.connectForm.id,
 		Name:          strings.TrimSpace(m.connectForm.name),
-		Protocol:      connectProtocols[m.connectForm.protocol],
+		Protocol:      protocol,
 		Host:          host,
 		Port:          port,
 		User:          strings.TrimSpace(m.connectForm.username),
 		StartPath:     strings.TrimSpace(m.connectForm.path),
 		HostKeyPolicy: hostKeyPolicyValue(m.connectForm.hostKeyPolicy),
 		Auth:          m.authValue(),
-	}, true
+	}
+	if protocol == session.ProtocolSFTP {
+		target.IdentityFile = strings.TrimSpace(m.connectForm.identity)
+		target.KnownHosts = strings.TrimSpace(m.connectForm.knownHosts)
+	} else {
+		target.HostKeyPolicy = session.HostKeyAsk
+	}
+	if session.IsFTPS(protocol) {
+		target.FTPSInsecure = connectFTPSVerifyChoices[m.connectForm.ftpsVerify] == "insecure"
+		if !target.FTPSInsecure {
+			target.FTPSCAFile = strings.TrimSpace(m.connectForm.ftpsCA)
+		}
+	}
+	return target, true
 }
 
-// connectFromForm validates the form and dials it. Validation failures leave
-// the overlay open and show the reason; success closes it and connects.
+// saveFormTarget stores target as a profile: a new one gets a fresh ID, an
+// existing one is replaced in place (keeping the bookmarks and last-used time
+// the form has no field for). A password stored under the old account is
+// forgotten when the edit moved the profile to a different one and nothing
+// else shares it. It returns the target as saved, carrying its ID.
+func (m *Model) saveFormTarget(target session.Target) (session.Target, tea.Cmd) {
+	if target.Name == "" {
+		target.Name = target.Label()
+	}
+	var cmds []tea.Cmd
+	if idx := m.profileIndexByID(target.ID); idx >= 0 {
+		old := m.profiles[idx]
+		target.Bookmarks = old.Bookmarks
+		target.LastUsed = old.LastUsed
+		m.profiles[idx] = target
+		if oldKey := targetKey(old); oldKey != targetKey(target) && !m.otherProfileUsesKey(oldKey, target.ID) {
+			cmds = append(cmds, m.forgetCredentialCmd(old))
+		}
+	} else {
+		if target.ID == "" {
+			target.ID = config.NewProfileID()
+		}
+		m.profiles = append(m.profiles, target)
+	}
+	m.connectForm.id = target.ID
+	m.connectForm.quick = false
+	cmds = append(cmds, m.persist(), m.rememberCredentialCmd(target))
+	return target, tea.Batch(cmds...)
+}
+
+// connectFromForm validates the form and connects. A profile is saved on the
+// way — connecting from the editor is "save & connect" — but a one-off from
+// the quick-connect line is not.
 func (m *Model) connectFromForm() tea.Cmd {
 	target, ok := m.targetFromForm()
 	if !ok {
@@ -643,80 +833,143 @@ func (m *Model) connectFromForm() tea.Cmd {
 	}
 	creds := m.credentialsFromForm()
 	if creds.PasswordOnly && creds.Password == "" {
-		m.setError("password is required for password auth")
+		m.formError(connectFieldPassword, "password is required for password auth")
 		return nil
 	}
+	var saveCmd tea.Cmd
+	if !m.connectForm.quick {
+		target, saveCmd = m.saveFormTarget(target)
+	}
 	m.overlay = overlayNone
-	return m.connect(target, creds)
+	return tea.Batch(saveCmd, m.connect(target, creds))
 }
 
-// upsertProfile saves target as a profile, replacing an existing one with the
-// same targetKey (same protocol/host/port/user) or appending a new one. It
-// returns the profile's index. A blank target.Name is filled in with the
-// auto-generated label, so a profile always has something to display even
-// when the user never typed into the Name field.
-func (m *Model) upsertProfile(target session.Target) int {
-	if target.Name == "" {
-		target.Name = target.Label()
-	}
-	key := targetKey(target)
-	for i, p := range m.profiles {
-		if targetKey(p) == key {
-			// The connect form has no bookmark field, so a target built from
-			// it carries none — and this replaces the profile wholesale.
-			// Carry the bookmarks across or editing a server throws them away.
-			// A key-changing edit falls through to the append below and
-			// correctly starts empty: that is a different server.
-			target.Bookmarks = p.Bookmarks
-			m.profiles[i] = target
-			return i
-		}
-	}
-	m.profiles = append(m.profiles, target)
-	return len(m.profiles) - 1
-}
-
-// saveConnectProfile validates the form and saves it as a profile.
-// Validation failures behave like connect's.
+// saveConnectProfile validates the form and saves it as a profile without
+// connecting. The editor stays open and says so.
 func (m *Model) saveConnectProfile() tea.Cmd {
 	target, ok := m.targetFromForm()
 	if !ok {
 		return nil
 	}
-	m.upsertProfile(target)
+	target, cmd := m.saveFormTarget(target)
+	m.setFormNote(toneGo, "✓ Saved", target.Label())
 	m.setStatus("saved profile " + target.Label())
-	return tea.Batch(m.persist(), m.rememberCredentialCmd(target))
+	return cmd
 }
 
-// deleteConnectProfile removes the saved profile whose identity matches the
-// form's current values. It is what ctrl+x does in the form; the server list
-// deletes by index through deleteProfileAt directly.
+// deleteConnectProfile removes the profile being edited. It takes two presses,
+// like every other delete: the first arms it, and says so in the editor.
 func (m *Model) deleteConnectProfile() tea.Cmd {
+	idx := m.profileIndexByID(m.connectForm.id)
+	if idx < 0 {
+		m.setFormNote(toneWarn, "! Not saved", "there is nothing to delete yet")
+		return nil
+	}
+	label := m.profiles[idx].Label()
+	if time.Now().After(m.connectForm.deleteExpiry) {
+		m.connectForm.deleteExpiry = time.Now().Add(connectDeleteWindow)
+		m.setFormNote(toneWarn, "! Confirm", "press ctrl+x again to delete "+label)
+		return nil
+	}
+	cmd := m.deleteProfileAt(idx)
+	m.closeConnectForm()
+	m.setStatus("deleted profile " + label)
+	return cmd
+}
+
+// deleteProfileAt removes profile idx, persists, and forgets its stored
+// password unless another profile is for the same account. Callers guarantee
+// idx is in range.
+func (m *Model) deleteProfileAt(idx int) tea.Cmd {
+	target := m.profiles[idx]
+	m.profiles = append(m.profiles[:idx:idx], m.profiles[idx+1:]...)
+	m.setStatus("deleted profile " + target.Label())
+	if m.otherProfileUsesKey(targetKey(target), target.ID) {
+		return m.persist()
+	}
+	return tea.Batch(m.persist(), m.forgetCredentialCmd(target))
+}
+
+// closeConnectForm leaves the editor: back to the connections list when it
+// was opened from there, otherwise out of the overlay altogether.
+func (m *Model) closeConnectForm() {
+	m.connectIdentityBrowse = false
+	if m.connectForm.returnToList {
+		m.overlay = overlayConnections
+		m.clampConnCursor()
+		return
+	}
+	m.overlay = overlayNone
+}
+
+// connTestMsg is the outcome of a test connection. seq ties it to the request
+// so a result that arrives after the form was changed or closed is dropped.
+type connTestMsg struct {
+	seq     int
+	label   string
+	err     error
+	elapsed time.Duration
+}
+
+// testConnectionFromForm dials what the form describes and hangs up again,
+// without saving anything or touching the live connection.
+func (m *Model) testConnectionFromForm() tea.Cmd {
+	if m.connectForm.testing {
+		return nil
+	}
 	target, ok := m.targetFromForm()
 	if !ok {
 		return nil
 	}
-	idx := m.profileIndexOf(target)
-	if idx < 0 {
-		m.setError("no saved profile matches these settings")
+	creds := m.credentialsFromForm()
+	if creds.PasswordOnly && creds.Password == "" {
+		m.formError(connectFieldPassword, "password is required for password auth")
 		return nil
 	}
-	return m.deleteProfileAt(idx)
+	if m.dialer == nil {
+		m.setFormNote(toneStop, "✗ Failed", "no connection backend available")
+		return nil
+	}
+	m.connectTestSeq++
+	m.connectForm.testing = true
+	m.setFormNote(toneWarn, "… Testing", target.Label())
+	return testDialCmd(m.dialer, target, creds, m.connectTestSeq)
 }
 
-// deleteProfileAt removes profile idx, persists, and forgets its stored
-// password. Callers guarantee idx is in range.
-func (m *Model) deleteProfileAt(idx int) tea.Cmd {
-	target := m.profiles[idx]
-	m.profiles = append(m.profiles[:idx], m.profiles[idx+1:]...)
-	m.setStatus("deleted profile " + target.Label())
-	return tea.Batch(m.persist(), m.forgetCredentialCmd(target))
+func testDialCmd(dialer session.Dialer, target session.Target, creds session.Credentials, seq int) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+		defer cancel()
+		start := time.Now()
+		conn, err := dialer.Dial(ctx, target, creds)
+		elapsed := time.Since(start)
+		if err == nil {
+			_ = conn.Close()
+		}
+		return connTestMsg{seq: seq, label: target.Label(), err: err, elapsed: elapsed}
+	}
+}
+
+func (m *Model) applyConnTest(msg connTestMsg) {
+	if msg.seq != m.connectTestSeq {
+		return
+	}
+	m.connectForm.testing = false
+	var hostKeyErr *session.UntrustedHostKeyError
+	switch {
+	case msg.err == nil:
+		m.setFormNote(toneGo, "✓ Connected", fmt.Sprintf("reached %s in %s", msg.label, msg.elapsed.Round(time.Millisecond)))
+	case errors.As(msg.err, &hostKeyErr):
+		m.setFormNote(toneWarn, "! Host key", "the server answered, but its host key is not trusted yet — connect once to review it")
+	default:
+		m.setFormNote(toneStop, "✗ Failed", msg.err.Error())
+	}
 }
 
 // storedCredentialMsg reports the result of a credstore lookup begun by
 // beginCredentialLookup. A reply whose token no longer matches
-// connectForm.credToken belongs to a profile selection the user has since
-// moved past, and is dropped.
+// Model.connectCredToken belongs to a form the user has since left, and is
+// dropped.
 type storedCredentialMsg struct {
 	token    int
 	password string
@@ -730,14 +983,17 @@ type storedCredentialMsg struct {
 // prompt) lookup is in flight — and filling them back in once the reply
 // lands, via storedCredentialMsg in Update. A nil creds leaves the fields
 // cleared and does nothing further.
+//
+// The token is monotonic across forms, never reset with them: a reply for
+// profile A must not match a later form opened for profile B.
 func (m *Model) beginCredentialLookup(target session.Target) tea.Cmd {
 	m.connectForm.password = ""
 	m.connectForm.remember = false
+	m.connectCredToken++
 	if m.creds == nil {
 		return nil
 	}
-	m.connectForm.credToken++
-	token := m.connectForm.credToken
+	token := m.connectCredToken
 	store, key := m.creds, credentialKey(target)
 	return func() tea.Msg {
 		password, ok, err := store.Get(key)
@@ -754,17 +1010,22 @@ type credentialSyncMsg struct{ err error }
 // receiver, so it snapshots those fields at call time rather than reading
 // them again once the returned command actually runs — the same reason
 // Model.persist snapshots its config before returning.
+//
+// A password is shared by every profile for the same account, so declining
+// to remember it only forgets it when no other profile is using it.
 func (m Model) rememberCredentialCmd(target session.Target) tea.Cmd {
 	if m.creds == nil || !m.connectFieldVisible(connectFieldRemember) {
 		return nil
 	}
 	store, key := m.creds, credentialKey(target)
 	remember, password := m.connectForm.remember, m.connectForm.password
+	shared := m.otherProfileUsesKey(targetKey(target), target.ID)
 	return func() tea.Msg {
 		var err error
-		if remember && password != "" {
+		switch {
+		case remember && password != "":
 			err = store.Set(key, password)
-		} else {
+		case !shared:
 			err = store.Delete(key)
 		}
 		return credentialSyncMsg{err: err}
@@ -772,8 +1033,8 @@ func (m Model) rememberCredentialCmd(target session.Target) tea.Cmd {
 }
 
 // forgetCredentialCmd unconditionally deletes target's stored password, for
-// deleteConnectProfile: a deleted profile's password must not survive it,
-// regardless of what Remember was last set to.
+// a deleted profile: it must not survive the profile, regardless of what
+// Remember was last set to.
 func (m Model) forgetCredentialCmd(target session.Target) tea.Cmd {
 	if m.creds == nil {
 		return nil
@@ -784,54 +1045,46 @@ func (m Model) forgetCredentialCmd(target session.Target) tea.Cmd {
 	}
 }
 
-// handleConnectKey routes keys while the connect overlay is open, mirroring
-// whatthedock's form editing: arrows/tab move between fields, h/l cycle the
-// picker or move the caret in free text, and ctrl/alt+enter connects.
+// handleConnectKey routes keys while the editor is open. Arrows, tab and
+// shift+tab move between rows; left/right and space change a picker or move
+// the caret in free text; every printable key — letters included — goes into
+// a free-text field, so no single letter is ever a command here. Enter moves
+// to the next row, and on the last one saves and connects; ctrl+g does that
+// from anywhere.
 func (m *Model) handleConnectKey(msg tea.KeyMsg) tea.Cmd {
 	if m.connectIdentityBrowse {
 		return m.handleConnectIdentityBrowseKey(msg)
 	}
-	switch msg.String() {
+	key := msg.String()
+	if key != "ctrl+x" {
+		m.connectForm.deleteExpiry = time.Time{}
+	}
+	switch key {
 	case "esc":
-		m.connectIdentityBrowse = false
-		m.overlay = overlayNone
+		m.closeConnectForm()
 		m.setStatus("cancelled")
-	case "q":
-		if !connectChoiceField(m.connectField) {
-			m.editConnectField("q")
-			return nil
-		}
-		m.connectIdentityBrowse = false
-		m.overlay = overlayNone
-		m.setStatus("cancelled")
-	case "up":
+	case "up", "shift+tab":
 		m.moveConnectField(-1)
 	case "down", "tab":
 		m.moveConnectField(1)
-	case "shift+tab":
-		m.moveConnectField(-1)
-	case "k":
-		if connectChoiceField(m.connectField) {
-			m.moveConnectField(-1)
-			return nil
-		}
-		m.editConnectField("k")
-	case "j":
-		if connectChoiceField(m.connectField) {
-			m.moveConnectField(1)
-			return nil
-		}
-		m.editConnectField("j")
-	case "h":
-		if connectChoiceField(m.connectField) {
-			return m.cycleConnectChoice(-1)
-		}
-		m.editConnectField("h")
-	case "l":
-		if connectChoiceField(m.connectField) {
+	case "enter":
+		switch m.connectField {
+		case connectFieldAction:
+			return m.connectFromForm()
+		case connectFieldTest:
+			return m.testConnectionFromForm()
+		case connectFieldAdvanced:
 			return m.cycleConnectChoice(1)
 		}
-		m.editConnectField("l")
+		m.moveConnectField(1)
+	case "ctrl+left", "alt+left":
+		// Back to the left-hand pane. Edits are dropped, as with esc.
+		m.connectIdentityBrowse = false
+		m.overlay = overlayConnections
+		m.clampConnCursor()
+		m.setStatus("back to the list")
+	case "ctrl+g", "ctrl+enter", "alt+enter":
+		return m.connectFromForm()
 	case "left":
 		if connectChoiceField(m.connectField) {
 			return m.cycleConnectChoice(-1)
@@ -842,15 +1095,21 @@ func (m *Model) handleConnectKey(msg tea.KeyMsg) tea.Cmd {
 			return m.cycleConnectChoice(1)
 		}
 		m.moveConnectCursor(1)
-	case "enter":
+	case " ":
 		if connectChoiceField(m.connectField) {
+			switch m.connectField {
+			case connectFieldAction:
+				return m.connectFromForm()
+			case connectFieldTest:
+				return m.testConnectionFromForm()
+			}
 			return m.cycleConnectChoice(1)
 		}
-		m.moveConnectField(1)
-	case "ctrl+enter", "alt+enter":
-		return m.connectFromForm()
+		m.editConnectField(" ")
 	case "ctrl+s":
 		return m.saveConnectProfile()
+	case "ctrl+t":
+		return m.testConnectionFromForm()
 	case "ctrl+x":
 		return m.deleteConnectProfile()
 	case "ctrl+d":

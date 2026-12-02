@@ -42,7 +42,7 @@ var helpEntries = []helpEntry{
 	{section: "Act", key: ".", label: "toggle hidden files"},
 	{section: "Act", key: "b", label: "bookmarks: jump to a saved directory"},
 	{section: "Act", key: "B", label: "bookmark / unbookmark this directory"},
-	{section: "View", key: "c", label: "open connection picker"},
+	{section: "View", key: "c", label: "open connections (/ to search, paste a URL)"},
 	{section: "View", key: "ctrl+k", label: "command palette"},
 	{section: "View", key: "t", label: "theme picker"},
 	{section: "View", key: ",", label: "settings"},

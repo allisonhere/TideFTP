@@ -18,7 +18,7 @@ import (
 // smoke test for sizes no realistic layout math was written against.
 func TestViewSurvivesTinyTerminals(t *testing.T) {
 	sizes := [][2]int{{0, 0}, {1, 1}, {2, 2}, {5, 3}, {10, 5}, {20, 8}, {1, 30}, {100, 1}}
-	overlays := []overlayMode{overlayNone, overlayHelp, overlayConnect, overlayConflict, overlayTheme, overlayPreflight, overlayScanning, overlaySettings, overlayHostKey, overlayCommandPalette, overlayFileAction, overlayServerList, overlayTransferLab}
+	overlays := []overlayMode{overlayNone, overlayHelp, overlayConnect, overlayConflict, overlayTheme, overlayPreflight, overlayScanning, overlaySettings, overlayHostKey, overlayCommandPalette, overlayFileAction, overlayConnections, overlayTransferLab}
 
 	for _, size := range sizes {
 		for _, overlay := range overlays {
@@ -47,7 +47,7 @@ func TestViewSurvivesTinyTerminals(t *testing.T) {
 			if overlay == overlayFileAction {
 				model.fileAction = &fileActionPrompt{kind: fileActionMkdir}
 			}
-			if overlay == overlayServerList {
+			if overlay == overlayConnections {
 				model.profiles = []session.Target{testTarget}
 			}
 

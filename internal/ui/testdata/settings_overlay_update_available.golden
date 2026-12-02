@@ -1,10 +1,11 @@
-   TideFTP    test ╭─ tideftp · settings ───────────────────────────────────────╮ight  split 50/50
+   TideFTP    test ╭─ tideftp · settings ───────────────────────────────────────╮ht  split 50/50  ▲
 ╭──────────────────│                                                            │──────────────────╮
 │Local             │  Appearance                                                │      /public_html│
 │mode        size  │  ▌ Theme                                       tide-night  │ed        name    │
 │  ▸ drwxr-xr-x    │    Density                                        compact  │15 09:30 uploads  │
 │    -rw-r--r--    │    Shadow                                              on  │15 09:30 index.htm│
 │    -rw-r--r--    │    Icons                                               on  │                  │
+│                  │    Pill ends                                       square  │                  │
 │                  │  Transfer performance                                      │                  │
 │                  │    Max Parallel                                         2  │                  │
 │                  │    Scan file limit                                 100000  │                  │
@@ -18,13 +19,12 @@
 │                  │    Connectivity check            on · pauses when offline  │                  │
 │                  │  Workflow                                                  │                  │
 │                  │    If file exists                                     ask  │                  │
-│                  │  Updates                                                   │                  │
-╰──────────────────│    Check for updates                                   on  │──────────────────╯
-╭──────────────────│    Updates                       v0.3.0 available — enter  │──────────────────╮
-│Transfers         │    Ignore this version                              enter  │             queue│
-│  1 Queue (2x)    │    Changelog                           what's new — enter  │                  │
-│ ▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱│                                                            │                  │
-│ ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱│    up/down select   h/l change   esc close                 │                  │
-│↑ ▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱│                                                            │  50% transferring│
-╰──────────────────╰────────────────────────────────────────────────────────────╯──────────────────╯
-   ready   tab pane  enter open  space select  u upload  d download  c connect  t theme  shift+arr…
+╰──────────────────│  Updates                                                   │──────────────────╯
+╭──────────────────│    Check for updates                                   on  │──────────────────╮
+│Transfers         │    Updates                       v0.3.0 available — enter  │             queue│
+│  1 Queue (2x)    │    Ignore this version                              enter  │                  │
+│ ▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱│    Changelog                           what's new — enter  │                  │
+│ ▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱│                                                            │                  │
+│↑ ▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱│    up/down select   h/l change   esc close                 │  50% transferring│
+╰──────────────────│                                                            │──────────────────╯
+   ready   tab pane╰────────────────────────────────────────────────────────────╯ theme  shift+arr…

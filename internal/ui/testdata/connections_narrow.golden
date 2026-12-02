@@ -1,0 +1,40 @@
+   TideFTP    test  test.local:22                    1 queued  tide-night  split 50/50  ▲
+╭───────────────────────────────────────────╮╭───────────────────────────────────────────╮
+│Local                  /home/allie/projects││Remote                         /public_html│
+│mode        size        modified        na…││mode        size        modified        na…│
+│  ▸ drwxr-xr-x     <DIR>  Jan 15 09:30 asse││  ▸ drwxr-xr-x     <DIR>  Jan 15 09:30 uplo│
+│    -╭─ tideftp · connections ────────────────────────────────────────────────────╮ inde│
+│    -│                                                                            │     │
+│     │  Press / to search · paste sftp://user@host/path to connect                │     │
+│     │                                                                            │     │
+│     │  ▌   prod web                  sftp · deploy@web1.example.com:22 · 3h ago  │     │
+│     │      backups                                         ftps · bob@nas.local  │     │
+│     │    ＋ New connection…                                                      │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+│     │                                                                            │     │
+╰─────│                                                                            │─────╯
+╭─────│     Enter  Connect    →  Edit    ^N  New    ^D  Duplicate                  │─────╮
+│Trans│     ^X  Delete    /  Search    ↑/↓  Select    ⌥I  Import    Esc  Close     │queue│
+│  1 Q│                                                                            │     │
+│ ▰▰▰▰│                                                                            │     │
+│ ▰▰▰▰╰────────────────────────────────────────────────────────────────────────────╯     │
+│↑ ▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱  /home/allie/projects/main.go -> /public_html/m…    50% transferrin│
+│↓ ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  /public_html/index.html -> /home/allie/projects/inde…     0% queue│
+│                                                                                        │
+│                                                                                        │
+╰────────────────────────────────────────────────────────────────────────────────────────╯
+   ready   tab pane  enter open  space select  u upload  d download  c connect  t theme …

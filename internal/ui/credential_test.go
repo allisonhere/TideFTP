@@ -26,7 +26,7 @@ func TestConnectFormSavingRemembersThePassword(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{credTestTarget}, config.Default(), nil, store, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, credTestTarget)
 	if !model.connectFieldVisible(connectFieldRemember) {
 		t.Fatalf("Remember should be visible once a credstore is wired in")
 	}
@@ -53,20 +53,20 @@ func TestConnectFormReopeningPrefillsARememberedPassword(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{credTestTarget}, config.Default(), nil, store, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, credTestTarget)
 	model.connectForm.password = "s3cret"
 	model.connectForm.remember = true
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlS})
 
 	// Close and reopen: the form starts from scratch, and the password must
 	// come back from the credstore rather than needing to be retyped. With a
-	// saved profile now present, c opens the server list; e edits it.
+	// saved profile now present, c opens the connections list; ctrl+e edits it.
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyEsc})
 	if model.overlay != overlayNone {
 		t.Fatalf("esc did not close the form")
 	}
 	model = press(t, model, runes("c"))
-	model = press(t, model, runes("e"))
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlE})
 
 	if model.connectForm.password != "s3cret" {
 		t.Fatalf("password on reopen = %q, want the remembered one", model.connectForm.password)
@@ -83,7 +83,7 @@ func TestConnectFormNotRememberingForgetsAnyStoredPassword(t *testing.T) {
 	model.width, model.height = 120, 36
 
 	// Save once with Remember on, so there is something to forget.
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, credTestTarget)
 	model.connectForm.password = "s3cret"
 	model.connectForm.remember = true
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlS})
@@ -108,7 +108,7 @@ func TestConnectFormDeletingProfileForgetsItsPassword(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{credTestTarget}, config.Default(), nil, store, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, credTestTarget)
 	model.connectForm.password = "s3cret"
 	model.connectForm.remember = true
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlS})
@@ -118,6 +118,10 @@ func TestConnectFormDeletingProfileForgetsItsPassword(t *testing.T) {
 		t.Fatalf("setup: password was not stored")
 	}
 
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlX})
+	if len(model.profiles) != 1 {
+		t.Fatalf("one ctrl+x deleted the profile; it must ask for a second press")
+	}
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlX})
 
 	if len(model.profiles) != 0 {
@@ -135,7 +139,7 @@ func TestConnectFormCredentialStoreErrorsSurfaceWithoutCrashing(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{credTestTarget}, config.Default(), nil, store, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, credTestTarget)
 	if !model.statusErr || !strings.Contains(model.status, "load saved password") {
 		t.Fatalf("status = %q (err=%v), want a load-password error", model.status, model.statusErr)
 	}
@@ -158,7 +162,7 @@ func TestConnectFormRememberFieldRenders(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{credTestTarget}, config.Default(), nil, store, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, credTestTarget)
 	plain := ansi.Strip(model.View())
 	if !strings.Contains(plain, "Remember") {
 		t.Fatalf("connect form is missing the Remember field:\n%s", plain)
@@ -170,7 +174,7 @@ func TestConnectFormRememberHiddenWithoutACredStore(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{credTestTarget}, config.Default(), nil, nil, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, credTestTarget)
 	if model.connectFieldVisible(connectFieldRemember) {
 		t.Fatalf("Remember must stay hidden when no credstore is wired in")
 	}

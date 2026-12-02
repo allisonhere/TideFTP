@@ -1,11 +1,11 @@
-   TideFTP    test  test.local:22                                1 queued  tide-night  split 50/50
-╭──────────────────╭─ tideftp · settings ───────────────────────────────────────╮──────────────────╮
-│Local             │                                                            │      /public_html│
-│mode        size  │  Appearance                                                │ed        name    │
-│  ▸ drwxr-xr-x    │  ▌ Theme                                       tide-night  │15 09:30 uploads  │
-│    -rw-r--r--    │    Density                                        compact  │15 09:30 index.htm│
-│    -rw-r--r--    │    Shadow                                              on  │                  │
-│                  │    Icons                                               on  │                  │
+   TideFTP    test ╭─ tideftp · settings ───────────────────────────────────────╮ht  split 50/50  ▲
+╭──────────────────│                                                            │──────────────────╮
+│Local             │  Appearance                                                │      /public_html│
+│mode        size  │  ▌ Theme                                       tide-night  │ed        name    │
+│  ▸ drwxr-xr-x    │    Density                                        compact  │15 09:30 uploads  │
+│    -rw-r--r--    │    Shadow                                              on  │15 09:30 index.htm│
+│    -rw-r--r--    │    Icons                                               on  │                  │
+│                  │    Pill ends                                       square  │                  │
 │                  │  Transfer performance                                      │                  │
 │                  │    Max Parallel                                         2  │                  │
 │                  │    Scan file limit                                 100000  │                  │

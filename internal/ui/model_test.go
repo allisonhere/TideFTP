@@ -1547,7 +1547,7 @@ func TestLateConnectionIsClosedNotUsed(t *testing.T) {
 func TestConnectFormDisconnectsWhenConnected(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	if model.overlay != overlayConnect {
 		t.Fatalf("c did not open the connect overlay")
 	}
@@ -1564,7 +1564,7 @@ func TestConnectFormDisconnectsWhenConnected(t *testing.T) {
 
 func TestConnectFormFieldCursorWraps(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
 	// Password starts hidden (default auth is agent/key), so a full cycle is
 	// fewer than connectFieldCount downs — count only the visible fields.
@@ -1581,15 +1581,15 @@ func TestConnectFormFieldCursorWraps(t *testing.T) {
 		t.Fatalf("after %d downs, field = %d, want name (%d)", visible, model.connectField, connectFieldName)
 	}
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyUp})
-	if model.connectField != connectFieldPath {
-		t.Fatalf("after one up from name, field = %d, want path (%d)", model.connectField, connectFieldPath)
+	if model.connectField != connectFieldAction {
+		t.Fatalf("after one up from name, field = %d, want the connect row (%d)", model.connectField, connectFieldAction)
 	}
 }
 
 func TestConnectFormConnectsFromFields(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model, _ := loadedModelWithDialer(t, dialer)
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
 	// Form opens on Name; down past Protocol to Host, clear it, type a new host.
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
@@ -1623,7 +1623,7 @@ func TestConnectFormSavesProfile(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, config.Default(), save, nil, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlS})
 
 	if model.overlay != overlayConnect {
@@ -1644,7 +1644,7 @@ func TestConnectFormSavesProfile(t *testing.T) {
 	}
 }
 
-func TestServerListEditLoadsProfileIntoForm(t *testing.T) {
+func TestConnectionsEditLoadsProfileIntoForm(t *testing.T) {
 	other := session.Target{Name: "other", Protocol: "ftp", Host: "other.example.com", Port: 2121, User: "otheruser", StartPath: "/incoming"}
 
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
@@ -1653,14 +1653,14 @@ func TestServerListEditLoadsProfileIntoForm(t *testing.T) {
 	model.profiles = []session.Target{other}
 
 	model = press(t, model, runes("c"))
-	if model.overlay != overlayServerList {
-		t.Fatalf("c with a saved profile left overlay=%v, want the server list", model.overlay)
+	if model.overlay != overlayConnections {
+		t.Fatalf("c with a saved profile left overlay=%v, want the connections list", model.overlay)
 	}
 
-	model = press(t, model, runes("e"))
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlE})
 
 	if model.overlay != overlayConnect {
-		t.Fatalf("e on a profile left overlay=%v, want the connect form", model.overlay)
+		t.Fatalf("ctrl+e on a profile left overlay=%v, want the connect form", model.overlay)
 	}
 	if model.connectForm.host != other.Host || model.connectForm.username != other.User || model.connectForm.path != other.StartPath {
 		t.Fatalf("editing a saved profile did not load its fields: form = %+v", model.connectForm)
@@ -1673,17 +1673,23 @@ func TestServerListEditLoadsProfileIntoForm(t *testing.T) {
 	}
 }
 
-func TestServerKeyFallsThroughToFormWhenNoProfiles(t *testing.T) {
+// With nothing saved the manager still opens, so the import and new-connection
+// rows are there to find; enter on the first row starts a blank form.
+func TestConnectionsWithNoProfilesOffersNewConnection(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
 
 	model = press(t, model, runes("c"))
+	if model.overlay != overlayConnections {
+		t.Fatalf("c with no saved profiles left overlay=%v, want the connections list", model.overlay)
+	}
 
-	if model.overlay != overlayConnect {
-		t.Fatalf("c with no saved profiles left overlay=%v, want the connect form directly", model.overlay)
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyEnter})
+	if model.overlay != overlayConnect || model.connectForm.host != "" || model.connectForm.id != "" {
+		t.Fatalf("enter on the New row: overlay=%v form=%+v, want a blank new connection", model.overlay, model.connectForm)
 	}
 }
 
-func TestServerListEnterConnectsToSftpProfileDirectly(t *testing.T) {
+func TestConnectionsEnterConnectsToSftpProfileDirectly(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, config.Default(), nil, nil, "")
 	model.width, model.height = 120, 36
@@ -1703,7 +1709,7 @@ func TestServerListEnterConnectsToSftpProfileDirectly(t *testing.T) {
 	}
 }
 
-func TestServerListEnterFallsBackToFormForPasswordProfile(t *testing.T) {
+func TestConnectionsEnterFallsBackToFormForPasswordProfile(t *testing.T) {
 	ftpProfile := session.Target{Name: "nas", Protocol: "ftp", Host: "nas.local", Port: 21, User: "bob", StartPath: "/"}
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, config.Default(), nil, nil, "") // nil credstore
@@ -1736,7 +1742,7 @@ func TestConnectFormPersistsSftpPasswordAuth(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, config.Default(), save, nil, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model.connectForm.auth = authIndex(session.AuthPassword)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlS})
 
@@ -1754,7 +1760,7 @@ func TestConnectFormPersistsSftpPasswordAuth(t *testing.T) {
 	}
 }
 
-func TestServerListEnterAsksForPasswordOnSftpPasswordProfile(t *testing.T) {
+func TestConnectionsEnterAsksForPasswordOnSftpPasswordProfile(t *testing.T) {
 	profile := testTarget
 	profile.Auth = session.AuthPassword
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
@@ -1773,7 +1779,7 @@ func TestServerListEnterAsksForPasswordOnSftpPasswordProfile(t *testing.T) {
 	}
 }
 
-func TestServerListNewRowOpensBlankForm(t *testing.T) {
+func TestConnectionsNewRowOpensBlankForm(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, config.Default(), nil, nil, "")
 	model.width, model.height = 120, 36
@@ -1786,6 +1792,9 @@ func TestServerListNewRowOpensBlankForm(t *testing.T) {
 	if model.overlay != overlayConnect {
 		t.Fatalf("the New row left overlay=%v, want the connect form", model.overlay)
 	}
+	if model.connectForm.host != "" || model.connectForm.name != "" || model.connectForm.id != "" {
+		t.Fatalf("New must be blank, not prefilled from the connected server: %+v", model.connectForm)
+	}
 }
 
 func TestConnectFormTypedNameIsSavedVerbatim(t *testing.T) {
@@ -1793,7 +1802,7 @@ func TestConnectFormTypedNameIsSavedVerbatim(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, config.Default(), nil, nil, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes("c")) // opens on Name
+	model = openEditor(t, model, testTarget) // opens on Name
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlU})
 	model = press(t, model, runes("Home NAS"))
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlS})
@@ -1813,20 +1822,21 @@ func TestConnectFormDeletesProfile(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, config.Default(), save, nil, "")
 	model.width, model.height = 120, 36
-	model.profiles = []session.Target{testTarget}
+	withID := testTarget
+	withID.ID = "p1"
+	model.profiles = []session.Target{withID}
 
 	model = press(t, model, runes("c"))
-	if model.overlay != overlayServerList {
-		t.Fatalf("c left overlay=%v, want the server list", model.overlay)
+	if model.overlay != overlayConnections {
+		t.Fatalf("c left overlay=%v, want the connections list", model.overlay)
 	}
 
-	// Two presses: the first arms the highlighted row, the second deletes it.
-	// See TestServerDeleteNeedsTwoPresses for the confirmation itself.
-	model = press(t, model, runes("d"))
+	// ctrl+x asks first; enter confirms. See TestConnectionsDeleteAsksFirst.
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlX})
 	if len(model.profiles) != 1 {
-		t.Fatalf("one press deleted a profile: %d left", len(model.profiles))
+		t.Fatalf("ctrl+x deleted a profile without asking: %d left", len(model.profiles))
 	}
-	model = press(t, model, runes("d"))
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyEnter})
 
 	if len(model.profiles) != 0 {
 		t.Fatalf("profiles = %d after delete, want 0", len(model.profiles))
@@ -1839,7 +1849,7 @@ func TestConnectFormDeletesProfile(t *testing.T) {
 func TestNewModelLoadsProfilesFromConfig(t *testing.T) {
 	cfg := config.Default()
 	cfg.Profiles = []config.Profile{
-		{Name: "bob@ftp.example.com (sftp)", Protocol: "sftp", Host: "ftp.example.com", Port: 2222, User: "bob", StartPath: "/home/bob"},
+		{ID: "p1", Name: "bob@ftp.example.com (sftp)", Protocol: "sftp", Host: "ftp.example.com", Port: 2222, User: "bob", StartPath: "/home/bob"},
 	}
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model := NewModel(localfs.New(), dialer, nil, cfg, nil, nil, "")
@@ -1859,7 +1869,7 @@ func TestNewModelLoadsProfilesFromConfig(t *testing.T) {
 
 func TestConnectFormFirstKeystrokeReplacesPrefilledText(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Protocol
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Host, prefilled "test.local"
 
@@ -1879,7 +1889,7 @@ func TestConnectFormFirstKeystrokeReplacesPrefilledText(t *testing.T) {
 
 func TestConnectFormBackspaceOnPrefilledTextDoesNotArmReplace(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Protocol
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Host, prefilled "test.local"
 
@@ -1894,7 +1904,7 @@ func TestConnectFormBackspaceOnPrefilledTextDoesNotArmReplace(t *testing.T) {
 
 func TestConnectFieldDisplayInsertsCaret(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Protocol
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Host
 	if got := model.connectFieldDisplay(connectFieldHost); got != "test.local|" {
@@ -1904,7 +1914,7 @@ func TestConnectFieldDisplayInsertsCaret(t *testing.T) {
 
 func TestConnectFormRejectsEmptyHost(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Protocol
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Host
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlU})
@@ -1921,12 +1931,12 @@ func TestConnectFormRejectsEmptyHost(t *testing.T) {
 
 func TestConnectFormRendersFields(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
 	plain := ansi.Strip(model.View())
 	for _, want := range []string{
 		"connect", "Name", "Protocol", "Host", "Port", "Username",
-		"Auth", "Identity", "Known Hosts", "Path", "sftp",
+		"Auth", "Identity", "Start Path", "Advanced", "Save & connect", "sftp",
 	} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("connect form is missing %q", want)
@@ -1934,7 +1944,8 @@ func TestConnectFormRendersFields(t *testing.T) {
 	}
 	// The default auth is agent/key, so Password has nothing to do yet; the
 	// protocol is sftp, so the FTPS-only fields have nothing to do either.
-	for _, absent := range []string{"Password", "Verify", "CA File"} {
+	// Known Hosts sits behind the Advanced toggle.
+	for _, absent := range []string{"Password", "Verify", "CA File", "Known Hosts"} {
 		if strings.Contains(plain, absent) {
 			t.Errorf("connect form shows %q when it should be hidden", absent)
 		}
@@ -1943,7 +1954,7 @@ func TestConnectFormRendersFields(t *testing.T) {
 
 func TestConnectFormPasswordFieldVisibilityFollowsAuthChoice(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
 	if model.connectFieldVisible(connectFieldPassword) {
 		t.Fatalf("password field visible before choosing password auth")
@@ -1953,7 +1964,7 @@ func TestConnectFormPasswordFieldVisibilityFollowsAuthChoice(t *testing.T) {
 	}
 
 	model.connectField = connectFieldAuth
-	model = press(t, model, runes("l"))
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
 
 	if connectAuthChoices[model.connectForm.auth] != "password" {
 		t.Fatalf("auth = %q, want password", connectAuthChoices[model.connectForm.auth])
@@ -1968,9 +1979,9 @@ func TestConnectFormPasswordFieldVisibilityFollowsAuthChoice(t *testing.T) {
 
 func TestConnectFormAuthFieldOnlyOfferedForSFTP(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model.connectField = connectFieldProtocol
-	model = press(t, model, runes("l")) // sftp -> ftp
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight}) // sftp -> ftp
 
 	if model.connectFieldVisible(connectFieldAuth) {
 		t.Fatalf("auth field should be hidden for ftp, which has only one auth method")
@@ -1985,19 +1996,24 @@ func TestConnectFormAuthFieldOnlyOfferedForSFTP(t *testing.T) {
 
 func TestConnectFormIdentityAndKnownHostsVisibility(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
-	// Default auth is agent/key: both fields are offered for SFTP.
+	// Default auth is agent/key: Identity is offered for SFTP. Known Hosts sits
+	// behind the Advanced toggle.
 	if !model.connectFieldVisible(connectFieldIdentity) {
 		t.Fatalf("identity field should be visible for sftp with agent/key auth")
 	}
+	if model.connectFieldVisible(connectFieldKnownHosts) {
+		t.Fatalf("known hosts should stay hidden until Advanced is opened")
+	}
+	model.connectForm.advanced = true
 	if !model.connectFieldVisible(connectFieldKnownHosts) {
-		t.Fatalf("known hosts field should be visible for sftp")
+		t.Fatalf("known hosts field should be visible for sftp once Advanced is open")
 	}
 
 	// Switching to password auth: there is no key to name a file for.
 	model.connectField = connectFieldAuth
-	model = press(t, model, runes("l"))
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
 	if model.connectFieldVisible(connectFieldIdentity) {
 		t.Fatalf("identity field should be hidden once password auth is chosen")
 	}
@@ -2007,7 +2023,7 @@ func TestConnectFormIdentityAndKnownHostsVisibility(t *testing.T) {
 
 	// Neither applies outside SFTP.
 	model.connectField = connectFieldProtocol
-	model = press(t, model, runes("l")) // sftp -> ftp
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight}) // sftp -> ftp
 	if model.connectFieldVisible(connectFieldIdentity) || model.connectFieldVisible(connectFieldKnownHosts) {
 		t.Fatalf("identity/known-hosts fields should be hidden for ftp")
 	}
@@ -2018,7 +2034,7 @@ func TestConnectFormIdentityCanUseHighlightedLocalFile(t *testing.T) {
 	model.local.path = "/home/allie/.ssh"
 	model.local.entries = []domain.Entry{{Name: "id_ed25519", Kind: domain.EntryFile}}
 	model.local.cursor = 0
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model.connectField = connectFieldIdentity
 
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlB})
@@ -2043,7 +2059,7 @@ func TestConnectFormIdentityCanUseHighlightedLocalFile(t *testing.T) {
 	if model.statusErr || !strings.Contains(model.status, "identity file") {
 		t.Fatalf("status = %q err=%v, want successful identity browse status", model.status, model.statusErr)
 	}
-	if !strings.Contains(ansi.Strip(model.View()), "ctrl+b") {
+	if !strings.Contains(ansi.Strip(model.View()), "^B") {
 		t.Fatalf("identity field should show the ctrl+b browse hint")
 	}
 }
@@ -2054,7 +2070,7 @@ func TestConnectFormIdentityBrowseOpensHighlightedLocalDirectory(t *testing.T) {
 	model.local.path = "/"
 	model.local.entries = []domain.Entry{{Name: "public_html", Kind: domain.EntryDir}}
 	model.local.cursor = 0
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model.connectField = connectFieldIdentity
 
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlB})
@@ -2089,7 +2105,7 @@ func TestConnectFormIdentityBrowserCanGoUpDirectoryTreeWithBackspace(t *testing.
 	model.local.path = "/public_html"
 	model.local.entries = []domain.Entry{{Name: "assets", Kind: domain.EntryDir}}
 	model.local.cursor = 0
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model.connectField = connectFieldIdentity
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlB})
 	if got := model.connectIdentityPane.entries[0].Name; got != parentEntryName {
@@ -2115,7 +2131,7 @@ func TestConnectFormIdentityBrowserParentRowGoesUpDirectoryTree(t *testing.T) {
 	model.local.path = "/public_html"
 	model.local.entries = []domain.Entry{{Name: "assets", Kind: domain.EntryDir}}
 	model.local.cursor = 0
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model.connectField = connectFieldIdentity
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlB})
 	model.connectIdentityPane.cursor = 0
@@ -2135,15 +2151,16 @@ func TestConnectFormIdentityBrowserParentRowGoesUpDirectoryTree(t *testing.T) {
 
 func TestConnectFormFTPSVerifyAndCAVisibility(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
+	model.connectForm.advanced = true
 
 	if model.connectFieldVisible(connectFieldFTPSVerify) || model.connectFieldVisible(connectFieldFTPSCA) {
 		t.Fatalf("FTPS fields should be hidden for sftp")
 	}
 
 	model.connectField = connectFieldProtocol
-	model = press(t, model, runes("l"))
-	model = press(t, model, runes("l")) // sftp -> ftp -> ftps
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight}) // sftp -> ftp -> ftps
 
 	if !model.connectFieldVisible(connectFieldFTPSVerify) {
 		t.Fatalf("verify field should be visible for ftps")
@@ -2153,7 +2170,7 @@ func TestConnectFormFTPSVerifyAndCAVisibility(t *testing.T) {
 	}
 
 	model.connectField = connectFieldFTPSVerify
-	model = press(t, model, runes("l")) // verify -> insecure
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight}) // verify -> insecure
 	if model.connectFieldVisible(connectFieldFTPSCA) {
 		t.Fatalf("CA field should be hidden once verify is set to insecure")
 	}
@@ -2162,8 +2179,9 @@ func TestConnectFormFTPSVerifyAndCAVisibility(t *testing.T) {
 func TestConnectFormConnectsWithIdentityAndKnownHostsOverrides(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model, _ := loadedModelWithDialer(t, dialer)
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
+	model.connectForm.advanced = true
 	model.connectField = connectFieldIdentity
 	model = press(t, model, runes("/tmp/my_key"))
 	model.connectField = connectFieldKnownHosts
@@ -2184,11 +2202,12 @@ func TestConnectFormConnectsWithIdentityAndKnownHostsOverrides(t *testing.T) {
 func TestConnectFormConnectsWithFTPSCAAndInsecureOverrides(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model, _ := loadedModelWithDialer(t, dialer)
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
+	model.connectForm.advanced = true
 	model.connectField = connectFieldProtocol
-	model = press(t, model, runes("l"))
-	model = press(t, model, runes("l")) // sftp -> ftp -> ftps
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight}) // sftp -> ftp -> ftps
 	model.connectField = connectFieldPassword
 	model = press(t, model, runes("s3cret"))
 	model.connectField = connectFieldFTPSCA
@@ -2205,10 +2224,14 @@ func TestConnectFormConnectsWithFTPSCAAndInsecureOverrides(t *testing.T) {
 		t.Fatalf("credentials = %+v, want the typed CA file and insecure left off", got)
 	}
 
-	// Now flip Verify to insecure and reconnect.
-	model = press(t, model, runes("c"))
+	// Connecting saved the profile. Reopen it, flip Verify to insecure and
+	// reconnect.
+	if len(model.profiles) != 1 || model.profiles[0].FTPSCAFile != "/tmp/ca.pem" {
+		t.Fatalf("the CA file was not saved with the profile: %+v", model.profiles)
+	}
+	model = openEditor(t, model, model.profiles[0])
 	model.connectField = connectFieldFTPSVerify
-	model = press(t, model, runes("l"))
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
 
 	updated, cmd = model.updateKey(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
 	model = settle(t, updated.(Model), cmd)
@@ -2222,10 +2245,10 @@ func TestConnectFormConnectsWithFTPSCAAndInsecureOverrides(t *testing.T) {
 func TestConnectFormConnectsWithTypedPasswordAuth(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model, _ := loadedModelWithDialer(t, dialer)
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
 	model.connectField = connectFieldAuth
-	model = press(t, model, runes("l")) // agent/key -> password
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight}) // agent/key -> password
 	model.connectField = connectFieldPassword
 	model = press(t, model, runes("hunter2"))
 
@@ -2247,10 +2270,10 @@ func TestConnectFormConnectsWithTypedPasswordAuth(t *testing.T) {
 func TestConnectFormFTPCredentialsAreNotPasswordOnly(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model, _ := loadedModelWithDialer(t, dialer)
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 
 	model.connectField = connectFieldProtocol
-	model = press(t, model, runes("l")) // sftp -> ftp
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight}) // sftp -> ftp
 	model.connectField = connectFieldPassword
 	model = press(t, model, runes("s3cret"))
 
@@ -2268,9 +2291,9 @@ func TestConnectFormFTPCredentialsAreNotPasswordOnly(t *testing.T) {
 
 func TestConnectFormRejectsPasswordAuthWithoutAPassword(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	model.connectField = connectFieldAuth
-	model = press(t, model, runes("l")) // agent/key -> password
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight}) // agent/key -> password
 
 	updated, _ := model.updateKey(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
 	model = updated.(Model)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	"tideftp/internal/domain"
@@ -136,18 +137,18 @@ func TestGoldenChmodOverlay(t *testing.T) {
 
 func TestGoldenConnectFormOverlay(t *testing.T) {
 	model := goldenModel(t)
-	model = press(t, model, runes("c"))
+	model = openEditor(t, model, testTarget)
 	assertGolden(t, "connect_form_overlay", ansi.Strip(model.View()))
 }
 
-func TestGoldenServerListOverlay(t *testing.T) {
+func TestGoldenConnectionsOverlay(t *testing.T) {
 	model := goldenModel(t)
 	model.profiles = []session.Target{
 		{Name: "prod web", Protocol: "sftp", Host: "web1.example.com", Port: 22, User: "deploy", StartPath: "/srv/www"},
 		{Name: "backups", Protocol: "ftp", Host: "nas.local", Port: 21, User: "bob", StartPath: "/"},
 	}
 	model = press(t, model, runes("c"))
-	assertGolden(t, "server_list_overlay", ansi.Strip(model.View()))
+	assertGolden(t, "connections_overlay", ansi.Strip(model.View()))
 }
 
 func TestGoldenSettingsOverlay(t *testing.T) {
@@ -436,4 +437,39 @@ func TestGoldenDeleteProgressRow(t *testing.T) {
 		cancel:    func() {},
 	}
 	assertGolden(t, "delete_progress_row", ansi.Strip(model.View()))
+}
+
+// splitGoldenModel is goldenModel on a terminal wide and tall enough for the
+// two-column connection manager.
+func splitGoldenModel(t *testing.T) Model {
+	t.Helper()
+	model := goldenModel(t)
+	model.width, model.height = 130, 40
+	model.profiles = []session.Target{
+		{ID: "web", Name: "prod web", Protocol: "sftp", Host: "web1.example.com", Port: 22, User: "deploy", StartPath: "/srv/www", LastUsed: time.Now().Add(-3 * time.Hour).Unix(), Bookmarks: []string{"/var/log"}},
+		{ID: "nas", Name: "backups", Protocol: "ftps", Host: "nas.local", User: "bob", FTPSCAFile: "/etc/ssl/nas.pem"},
+	}
+	return model
+}
+
+func TestGoldenConnectionsSplit(t *testing.T) {
+	model := splitGoldenModel(t)
+	model = press(t, model, runes("c"))
+	assertGolden(t, "connections_split", ansi.Strip(model.View()))
+}
+
+func TestGoldenConnectionEditorSplit(t *testing.T) {
+	model := splitGoldenModel(t)
+	model = press(t, model, runes("c"))
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyCtrlE})
+	assertGolden(t, "connection_editor_split", ansi.Strip(model.View()))
+}
+
+// Below splitMinWidth the manager falls back to a single column.
+func TestGoldenConnectionsNarrow(t *testing.T) {
+	model := splitGoldenModel(t)
+	model.width = 90
+	model = press(t, model, runes("c"))
+	assertGolden(t, "connections_narrow", ansi.Strip(model.View()))
 }

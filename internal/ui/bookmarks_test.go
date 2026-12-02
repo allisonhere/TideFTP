@@ -322,14 +322,16 @@ func TestBookmarkPickerClosesOnB(t *testing.T) {
 // replaces the whole profile, so the list has to be carried across by hand.
 func TestEditingASavedServerKeepsItsBookmarks(t *testing.T) {
 	model := bookmarksModel(t)
+	model.profiles[0].ID = "p1"
 	model.profiles[0].Bookmarks = []string{"/var/www"}
 
 	edited := testTarget
+	edited.ID = "p1"
 	edited.Name = "renamed"
-	model.upsertProfile(edited)
+	model.saveFormTarget(edited)
 
 	if len(model.profiles) != 1 {
-		t.Fatalf("upsert of the same key made %d profiles, want 1", len(model.profiles))
+		t.Fatalf("saving an edit of the same profile made %d profiles, want 1", len(model.profiles))
 	}
 	if model.profiles[0].Name != "renamed" {
 		t.Fatalf("the edit did not apply: name = %q", model.profiles[0].Name)
@@ -339,17 +341,18 @@ func TestEditingASavedServerKeepsItsBookmarks(t *testing.T) {
 	}
 }
 
-// A key-changing edit is a different server, so it correctly starts empty.
-func TestUpsertingADifferentServerDoesNotInheritBookmarks(t *testing.T) {
+// A new profile is a different server, so it correctly starts empty.
+func TestSavingANewProfileDoesNotInheritBookmarks(t *testing.T) {
 	model := bookmarksModel(t)
+	model.profiles[0].ID = "p1"
 	model.profiles[0].Bookmarks = []string{"/var/www"}
 
 	other := testTarget
 	other.Host = "elsewhere.local"
-	model.upsertProfile(other)
+	model.saveFormTarget(other)
 
 	if len(model.profiles) != 2 {
-		t.Fatalf("a new key made %d profiles, want 2", len(model.profiles))
+		t.Fatalf("a new profile made %d profiles, want 2", len(model.profiles))
 	}
 	if len(model.profiles[1].Bookmarks) != 0 {
 		t.Fatalf("a different server inherited bookmarks: %v", model.profiles[1].Bookmarks)

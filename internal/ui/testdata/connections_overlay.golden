@@ -1,0 +1,30 @@
+   TideFTP ╭─ tideftp · connections ────────────────────────────────────────────────────╮t 50/50  ▲
+╭──────────│                                                                            │──────────╮
+│Local     │  Press / to search · paste sftp://user@host/path to connect                │ublic_html│
+│mode      │                                                                            │  name    │
+│  ▸ drwxr-│  ▌   prod web                           sftp · deploy@web1.example.com:22  │ uploads  │
+│    -rw-r-│      backups                                       ftp · bob@nas.local:21  │ index.htm│
+│    -rw-r-│    ＋ New connection…                                                      │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+│          │                                                                            │          │
+╰──────────│                                                                            │──────────╯
+╭──────────│                                                                            │──────────╮
+│Transfers │                                                                            │     queue│
+│  1 Queue │     Enter  Connect    →  Edit    ^N  New    ^D  Duplicate                  │          │
+│ ▰▰▰▰▰▱▱▱▱│     ^X  Delete    /  Search    ↑/↓  Select    ⌥I  Import    Esc  Close     │          │
+│ ▰▰▰▰▰▰▰▰▰│                                                                            │          │
+│↑ ▰▰▰▰▰▰▰▰│                                                                            │ansferring│
+╰──────────╰────────────────────────────────────────────────────────────────────────────╯──────────╯
+   ready   tab pane  enter open  space select  u upload  d download  c connect  t theme  shift+arr…

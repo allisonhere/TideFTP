@@ -1,0 +1,40 @@
+   TideFTP    test  test.local:22                                                            1 queued  tide-night  split 50/50  ▲
+╭───────────────────────────────────────────────────────────────╮╭───────────────────────────────────────────────────────────────╮
+│Local                                      /home/allie/projects││Remote                                             /public_html│
+│mode        size        modified        name                   ││mode        size        modified        name                   │
+│  ▸ drwxr-xr-x     <DIR>  Jan 15 09:30 assets                  ││  ▸ drwxr-xr-x     <DIR>  Jan 15 09:30 uploads                 │
+│    -rw╭─ tideftp · edit connection ────────────────────────────────────────────────────────────────────────────────────╮       │
+│    -rw│                                                                                                                │       │
+│       │    Press / to search                       │   Edit connection                                                 │       │
+│       │                                            │                                                                   │       │
+│       │      prod web               sftp · 3h ago  │ ▌ Name                                                  |backups  │       │
+│       │      backups                         ftps  │   Protocol                                                  ftps  │       │
+│       │    ＋ New connection…                      │   Host                                                 nas.local  │       │
+│       │                                            │   Port                                              (default 21)  │       │
+│       │                                            │   Username                                                   bob  │       │
+│       │                                            │   Password                                                        │       │
+│       │                                            │   Start Path                                                 (/)  │       │
+│       │                                            │                                                                   │       │
+│       │                                            │   Advanced                                                  hide  │       │
+│       │                                            │   Verify                                                  verify  │       │
+│       │                                            │   CA File                                       /etc/ssl/nas.pem  │       │
+│       │                                            │                                                                   │       │
+│       │                                            │   Test connection                                         ctrl+t  │       │
+│       │                                            │   Save & connect                                          ctrl+g  │       │
+│       │                                            │                                                                   │       │
+│       │                                            │                                                                   │       │
+│       │                                            │                                                                   │       │
+│       │                                            │                                                                   │       │
+│       │                                            │                                                                   │       │
+╰───────│                                                                                                                │───────╯
+╭───────│     Tab  Next    ←/→  Change    ^U  Clear    ^←  List    Esc  Back                                             │───────╮
+│Transfe│     ^G  Connect    ^S  Save    ^T  Test    ^X  Delete                                                          │  queue│
+│  1 Que│     ^D  Disconnect                                                                                             │       │
+│ ▰▰▰▰▰▱│                                                                                                                │       │
+│ ▰▰▰▰▰▰╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯       │
+│↑ ▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱  /home/allie/projects/main.go -> /public_html/main.go                                      50% transferring│
+│↓ ▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱  /public_html/index.html -> /home/allie/projects/index.html                                       0% queued│
+│                                                                                                                                │
+│                                                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+   ready        tab pane  enter open  space select  u upload  d download  c connect  t theme  shift+arrows resize  ? help  q quit

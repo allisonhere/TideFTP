@@ -1,6 +1,7 @@
 package sshconfig
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"

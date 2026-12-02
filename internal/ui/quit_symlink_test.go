@@ -83,7 +83,7 @@ func TestCtrlCQuitsFromInsideAnOverlay(t *testing.T) {
 		"settings":    overlaySettings,
 		"palette":     overlayCommandPalette,
 		"file action": overlayFileAction,
-		"server list": overlayServerList,
+		"server list": overlayConnections,
 		"sync":        overlaySync,
 		"conflict":    overlayConflict,
 	} {

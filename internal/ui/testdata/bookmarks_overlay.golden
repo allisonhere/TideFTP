@@ -1,4 +1,4 @@
-   TideFTP    test  test.local:22                                1 queued  tide-night  split 50/50
+   TideFTP    test  test.local:22                              1 queued  tide-night  split 50/50  ▲
 [;m╭────────────────────────────────────────────────╮[0m[;m╭────────────────────────────────────────────────╮[0m
 [;m│[0mLocal                       /home/allie/projects[;m│[0m[;m│[0mRemote                              /public_html[;m│[0m
 [;m│[0mmode        size        modified        name    [;m│[0m[;m│[0mmode        size        modified        name    [;m│[0m

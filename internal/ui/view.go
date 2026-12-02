@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -148,7 +149,153 @@ func (m Model) renderTopbar(renderer tideui.Renderer) string {
 	// The StatusBar style pads one column on each side, so the line it is
 	// given must be m.width-2. Laying out against m.width made the topbar
 	// wrap onto a second row, which shifted every row below it.
-	return renderer.Styles.StatusBar.Width(m.width).Render(align(left+conn, right, m.width-statusBarPadding))
+	// The connection dot is the last thing on the line, in the corner. It is
+	// laid out apart from the rest, with its width reserved, so that a narrow
+	// terminal trims the readouts and never the dot.
+	//
+	// The bar's own right padding is dropped as well: it would be the one
+	// column past the dot painted with the bar fill, in a different shade from
+	// the dot's. The dot carries that last column itself (see connectionDot),
+	// so the corner is one background.
+	dot := m.connectionDot(renderer, time.Now())
+	dotWidth := lipgloss.Width(dot)
+	return renderer.Styles.StatusBar.PaddingRight(0).Width(m.width).Render(align(left+conn, right, m.width-1-dotWidth) + dot)
+}
+
+// connectionDot is the colored dot in the top bar's upper right corner: green
+// while connected, yellow while connecting or reconnecting, red once a
+// connection has failed or dropped, and dim when there is none. The same
+// colors the connection manager's result pills use, so they mean the same
+// thing everywhere.
+func (m Model) connectionDot(renderer tideui.Renderer, now time.Time) string {
+	kind := m.connDotKind()
+	glyph := m.glyph(renderer, "●", "*")
+	color := connDotColor(renderer, kind)
+	bar := renderer.Styles.Theme.StatusBar
+	// While files are moving the dot becomes an arrow for the direction, in a
+	// green that pulses, so what is moving shows without opening the queue.
+	// Only a healthy connection does this: reconnecting or failed keep their
+	// own colors, since that matters more than the traffic.
+	if kind == dotUp {
+		if up, down := m.activeDirections(); up || down {
+			switch {
+			case up && down:
+				glyph = m.glyph(renderer, "⇅", "=")
+			case up:
+				glyph = m.glyph(renderer, "▲", "^")
+			default:
+				glyph = m.glyph(renderer, "▼", "v")
+			}
+			color = transferPulse(bar, now)
+		}
+	}
+	color = readableOn(color, bar, dimMinContrast)
+	// No background of its own: the dot takes whatever the text just to its
+	// left sits on. The bar's readouts lose the StatusBar fill after the
+	// styled segments before them, so painting the dot with it would leave a
+	// patch of a different shade at the corner.
+	style := lipgloss.NewStyle().Foreground(color).Bold(true)
+	return style.Render(" " + glyph + " ")
+}
+
+// activeDirections reports whether anything is uploading, and whether
+// anything is downloading, right now.
+func (m Model) activeDirections() (up, down bool) {
+	for _, t := range m.transfers {
+		if t.Status != domain.Active {
+			continue
+		}
+		switch t.Direction {
+		case domain.Upload:
+			up = true
+		case domain.Download:
+			down = true
+		}
+	}
+	return up, down
+}
+
+// transferPulsePeriod is one full breath of the transfer arrow. The stats
+// sampler repaints the screen every quarter second while connected, so this
+// moves through a handful of steps with no timer of its own.
+const transferPulsePeriod = 1600 * time.Millisecond
+
+// transferPulse is the arrow's green at now: a smooth swell between a deeper
+// and a brighter shade, chosen for the bar behind it (deep and bright on a
+// dark bar, darker still on a light one).
+func transferPulse(bar lipgloss.Color, now time.Time) lipgloss.Color {
+	lo, hi := lipgloss.Color("#2E8B57"), pillGreenFill
+	if !isDarkColor(bar) {
+		lo, hi = lipgloss.Color("#1A5E33"), lipgloss.Color("#2E8B57")
+	}
+	phase := float64(now.UnixMilli()%transferPulsePeriod.Milliseconds()) / float64(transferPulsePeriod.Milliseconds())
+	return mixColors(lo, hi, 0.5-0.5*math.Cos(2*math.Pi*phase))
+}
+
+// connDotKind is where a connection stands, as a dot sees it.
+type connDotKind int
+
+const (
+	dotIdle connDotKind = iota // no connection
+	dotBusy                    // connecting or reconnecting
+	dotUp                      // connected
+	dotDown                    // failed or dropped
+)
+
+// connDotKind is the state of the connection as a whole.
+func (m Model) connDotKind() connDotKind {
+	switch {
+	case m.reconnect != nil || m.state == connConnecting:
+		return dotBusy
+	case m.state == connConnected:
+		return dotUp
+	case m.state == connFailed:
+		return dotDown
+	default:
+		return dotIdle
+	}
+}
+
+// connDotKindFor is the state of the connection as it concerns one saved
+// profile: the connection's state if that profile is the one in play,
+// otherwise idle. Both the top bar's dot and the connection dialog's use the
+// same colors, so a color means the same thing in each.
+func (m Model) connDotKindFor(profile int) connDotKind {
+	if m.state == connDisconnected || m.profileIndexOf(m.target) != profile {
+		return dotIdle
+	}
+	return m.connDotKind()
+}
+
+// connDotColor is the dot's color for a state; idle is the theme's dim color.
+func connDotColor(renderer tideui.Renderer, kind connDotKind) lipgloss.Color {
+	switch kind {
+	case dotBusy:
+		return pillYellowFill
+	case dotUp:
+		return pillGreenFill
+	case dotDown:
+		return pillRedFill
+	default:
+		return renderer.Styles.Theme.Dimmed
+	}
+}
+
+// connDotWord is what a state is called next to its dot.
+func connDotWord(kind connDotKind, reconnecting bool) string {
+	switch kind {
+	case dotBusy:
+		if reconnecting {
+			return "reconnecting"
+		}
+		return "connecting"
+	case dotUp:
+		return "connected"
+	case dotDown:
+		return "failed"
+	default:
+		return "not connected"
+	}
 }
 
 func (m Model) renderStatus(renderer tideui.Renderer) string {
@@ -676,66 +823,7 @@ func (m Model) renderOverlay(renderer tideui.Renderer) *tideui.Overlay {
 		overlay := renderer.SoftPanelOverlay(tideui.SoftPanel{Prefix: "tideftp", Title: "help", Width: 70, Content: renderer.RenderSoftBody(70, strings.Join(content, "\n"))})
 		return &overlay
 	case overlayConnect:
-		width := min(76, max(60, m.width-8))
-		contentWidth := width - 4
-		if m.connectIdentityBrowse {
-			browser := m.renderFilePane(renderer, m.connectIdentityPane, contentWidth, connectIdentityBrowserHeight)
-			rows := []string{
-				renderer.Styles.DetailMeta.Width(contentWidth).Render("Choose identity file  " + m.connectIdentityPane.displayPath()),
-				"",
-				browser,
-				"",
-				renderer.RenderSoftHints(contentWidth,
-					tideui.SoftHint{Key: "up/down", Label: "select"},
-					tideui.SoftHint{Key: "enter", Label: "open/use"},
-					tideui.SoftHint{Key: "backspace/..", Label: "up"},
-					tideui.SoftHint{Key: "esc", Label: "form"}),
-			}
-			content := renderer.RenderSoftBody(width, strings.Join(rows, "\n"))
-			overlay := renderer.SoftPanelOverlay(tideui.SoftPanel{Prefix: "tideftp", Title: "choose identity file", Content: content, Width: width})
-			return &overlay
-		}
-		formWidth := max(28, contentWidth)
-		rows := make([]string, 0, 10)
-		rows = append(rows, renderer.Styles.DetailMeta.Width(contentWidth).Render("Status  "+m.connectionSummary()))
-		rows = append(rows, "")
-		for field := connectField(0); field < connectFieldCount; field++ {
-			if !m.connectFieldVisible(field) {
-				continue
-			}
-			rows = append(rows, renderer.RenderSoftRow(tideui.SoftRow{
-				Text:     connectFieldLabel(field),
-				Suffix:   m.connectFieldDisplay(field),
-				Selected: field == m.connectField,
-			}, formWidth))
-		}
-		if m.statusErr {
-			rows = append(rows, "", renderer.Styles.StatusError.Width(contentWidth).Render(m.status))
-		} else if m.connectFieldVisible(connectFieldPassword) {
-			rows = append(rows, "", renderer.Styles.DetailMeta.Width(contentWidth).Render("Password can be left blank to fall back to the environment variable."))
-		}
-		actionHints := []tideui.SoftHint{
-			{Key: "tab", Label: "next"},
-			{Key: "h/l", Label: "change"},
-			{Key: "ctrl/alt+enter", Label: "connect"},
-			{Key: "ctrl+u", Label: "clear"},
-		}
-		if m.connectField == connectFieldIdentity && m.connectFieldVisible(connectFieldIdentity) {
-			actionHints = append(actionHints, tideui.SoftHint{Key: "ctrl+b", Label: "local file"})
-		}
-		actionHints = append(actionHints, tideui.SoftHint{Key: "esc", Label: "cancel"})
-		rows = append(rows, "",
-			renderer.RenderSoftHints(contentWidth, actionHints...),
-			renderer.RenderSoftHints(contentWidth,
-				tideui.SoftHint{Key: "ctrl+s", Label: "save profile"},
-				tideui.SoftHint{Key: "ctrl+x", Label: "delete profile"}),
-		)
-		if m.conn != nil {
-			rows = append(rows, renderer.RenderSoftHints(contentWidth, tideui.SoftHint{Key: "ctrl+d", Label: "disconnect"}))
-		}
-		content := renderer.RenderSoftBody(width, strings.Join(rows, "\n"))
-		overlay := renderer.SoftPanelOverlay(tideui.SoftPanel{Prefix: "tideftp", Title: "connect", Content: content, Width: width})
-		return &overlay
+		return m.renderConnectOverlay(renderer)
 	case overlayConflict:
 		if m.preflight == nil {
 			return nil
@@ -980,39 +1068,8 @@ func (m Model) renderOverlay(renderer tideui.Renderer) *tideui.Overlay {
 		))
 		overlay := renderer.SoftPanelOverlay(tideui.SoftPanel{Prefix: "tideftp", Title: "command palette", Width: width, Content: renderer.RenderSoftBody(width, strings.Join(rows, "\n"))})
 		return &overlay
-	case overlayServerList:
-		width := min(72, max(48, m.width-8))
-		contentWidth := width - 4
-		rows := make([]string, 0, len(m.profiles)+4)
-		rows = append(rows, renderer.Styles.DetailMeta.Width(contentWidth).Render("Saved servers"), "")
-		for i, p := range m.profiles {
-			suffix := p.Protocol + " · " + p.User + "@" + p.Address()
-			rows = append(rows, renderer.RenderSoftRow(tideui.SoftRow{
-				Text:     p.Label(),
-				Suffix:   suffix,
-				Selected: i == m.serverListCursor,
-			}, contentWidth))
-		}
-		rows = append(rows, renderer.RenderSoftRow(tideui.SoftRow{
-			Text:     "＋ New connection…",
-			Selected: m.serverListCursor >= len(m.profiles),
-		}, contentWidth))
-		// While a delete is armed the hints say so, and say it in the error
-		// style: the next `d` is destructive and the row is already chosen.
-		if m.serverDeleteArmedFor(m.serverListCursor) {
-			rows = append(rows, "", renderer.Styles.StatusError.Width(contentWidth).Render(
-				"press d again to delete "+m.profiles[m.serverListCursor].Label()))
-		} else {
-			rows = append(rows, "", renderer.RenderSoftHints(contentWidth,
-				tideui.SoftHint{Key: "enter", Label: "connect"},
-				tideui.SoftHint{Key: "e", Label: "edit"},
-				tideui.SoftHint{Key: "n", Label: "new"},
-				tideui.SoftHint{Key: "dd", Label: "delete"},
-				tideui.SoftHint{Key: "esc", Label: "close"},
-			))
-		}
-		overlay := renderer.SoftPanelOverlay(tideui.SoftPanel{Prefix: "tideftp", Title: "connect", Width: width, Content: renderer.RenderSoftBody(width, strings.Join(rows, "\n"))})
-		return &overlay
+	case overlayConnections:
+		return m.renderConnectionsOverlay(renderer)
 	case overlayBookmarks:
 		width := min(72, max(48, m.width-8))
 		contentWidth := width - 4

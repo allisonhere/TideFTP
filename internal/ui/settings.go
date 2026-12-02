@@ -21,6 +21,7 @@ const (
 	settingsFieldDensity
 	settingsFieldShadow
 	settingsFieldIcons
+	settingsFieldPillEnds
 	settingsFieldMaxParallel
 	settingsFieldScanLimit
 	settingsFieldScanWorkers
@@ -77,6 +78,8 @@ func settingsFieldLabel(field settingsField) string {
 		return "Shadow"
 	case settingsFieldIcons:
 		return "Icons"
+	case settingsFieldPillEnds:
+		return "Pill ends"
 	case settingsFieldMaxParallel:
 		return "Max Parallel"
 	case settingsFieldScanLimit:
@@ -112,7 +115,7 @@ func settingsFieldLabel(field settingsField) string {
 // arrows still move only through settings a user can act on.
 func settingsCategory(field settingsField) string {
 	switch field {
-	case settingsFieldTheme, settingsFieldDensity, settingsFieldShadow, settingsFieldIcons:
+	case settingsFieldTheme, settingsFieldDensity, settingsFieldShadow, settingsFieldIcons, settingsFieldPillEnds:
 		return "Appearance"
 	case settingsFieldMaxParallel, settingsFieldScanLimit, settingsFieldScanWorkers:
 		return "Transfer performance"
@@ -136,6 +139,8 @@ func (m Model) settingsFieldValue(field settingsField) string {
 		return settingsToggleChoices[boolToIndex(m.shadow)]
 	case settingsFieldIcons:
 		return settingsToggleChoices[boolToIndex(m.showIcons)]
+	case settingsFieldPillEnds:
+		return pillEndsName(m.pillRound)
 	case settingsFieldMaxParallel:
 		return strconv.Itoa(m.maxParallel)
 	case settingsFieldScanLimit:
@@ -329,6 +334,8 @@ func (m *Model) cycleSettingsField(direction int) tea.Cmd {
 		m.shadow = !m.shadow
 	case settingsFieldIcons:
 		m.showIcons = !m.showIcons
+	case settingsFieldPillEnds:
+		m.pillRound = !m.pillRound
 	case settingsFieldMaxParallel:
 		return m.adjustMaxParallel(direction)
 	case settingsFieldScanLimit:

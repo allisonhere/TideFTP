@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"tideftp/internal/domain"
+	"tideftp/internal/session"
 )
 
 type commandID int
@@ -198,16 +199,21 @@ func (m *Model) handleCommandPaletteKey(msg tea.KeyMsg) tea.Cmd {
 func (m *Model) runPaletteCommand(id commandID) tea.Cmd {
 	switch id {
 	case commandConnect:
-		return m.openServerList()
+		return m.openConnections()
 	case commandDisconnect:
 		if m.conn != nil {
 			return m.disconnect()
 		}
 		m.setError("not connected")
 	case commandBrowseIdentity:
-		cmd := m.openConnectForm()
-		m.connectField = connectFieldIdentity
-		m.connectCursor = len([]rune(m.connectFieldValue(connectFieldIdentity)))
+		// Browsing for a key edits the connected server's profile when it has
+		// one; otherwise it starts a new connection.
+		src := session.Target{Protocol: session.ProtocolSFTP}
+		if idx := m.profileIndexOf(m.target); m.conn != nil && idx >= 0 {
+			src = m.profiles[idx]
+		}
+		cmd := m.openConnectFormFor(src, connectFieldIdentity)
+		m.focusConnectField(connectFieldIdentity)
 		m.openConnectIdentityBrowser()
 		return cmd
 	case commandBookmarks:
