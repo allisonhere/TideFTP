@@ -792,7 +792,15 @@ func (m *Model) handleConnectKey(msg tea.KeyMsg) tea.Cmd {
 		return m.handleConnectIdentityBrowseKey(msg)
 	}
 	switch msg.String() {
-	case "esc", "q":
+	case "esc":
+		m.connectIdentityBrowse = false
+		m.overlay = overlayNone
+		m.setStatus("cancelled")
+	case "q":
+		if !connectChoiceField(m.connectField) {
+			m.editConnectField("q")
+			return nil
+		}
 		m.connectIdentityBrowse = false
 		m.overlay = overlayNone
 		m.setStatus("cancelled")
@@ -867,8 +875,8 @@ func (m *Model) handleConnectKey(msg tea.KeyMsg) tea.Cmd {
 	case "ctrl+b":
 		m.openConnectIdentityBrowser()
 	default:
-		if len(msg.Runes) > 0 && !connectChoiceField(m.connectField) {
-			m.editConnectField(string(msg.Runes))
+		if text := inputText(msg.Runes); text != "" && !connectChoiceField(m.connectField) {
+			m.editConnectField(text)
 		}
 	}
 	return nil

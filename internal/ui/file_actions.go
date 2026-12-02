@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -155,6 +156,20 @@ func (m *Model) openChmodPrompt() {
 	m.setStatus("chmod " + label)
 }
 
+// inputText is the text a keypress contributes to a single-line field. A
+// bracketed paste arrives as one key message carrying the whole clipboard, so
+// a copied "host\n" or "name\r\n" would otherwise put a line break into the
+// field — where it is invisible, breaks the form's layout, and for a password
+// is silently part of the secret.
+func inputText(runes []rune) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, string(runes))
+}
+
 func (m *Model) handleFileActionKey(msg tea.KeyMsg) tea.Cmd {
 	if m.fileAction == nil {
 		m.overlay = overlayNone
@@ -208,10 +223,9 @@ func (m *Model) handleFileActionKey(msg tea.KeyMsg) tea.Cmd {
 		prompt.text = ""
 		prompt.cursor = 0
 	default:
-		if len(msg.Runes) > 0 {
+		if inserted := []rune(inputText(msg.Runes)); len(inserted) > 0 {
 			runes := []rune(prompt.text)
 			cur := min(max(prompt.cursor, 0), len(runes))
-			inserted := msg.Runes
 			runes = append(runes[:cur], append(inserted, runes[cur:]...)...)
 			prompt.text = string(runes)
 			prompt.cursor = cur + len(inserted)

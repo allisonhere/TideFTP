@@ -186,8 +186,8 @@ func (m *Model) handleCommandPaletteKey(msg tea.KeyMsg) tea.Cmd {
 		m.overlay = overlayNone
 		return m.runPaletteCommand(command.id)
 	default:
-		if len(msg.Runes) > 0 {
-			m.commandQuery += string(msg.Runes)
+		if text := inputText(msg.Runes); text != "" {
+			m.commandQuery += text
 			m.commandCursor = 0
 			m.clampCommandCursor()
 		}

@@ -146,8 +146,8 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) tea.Cmd {
 		pane.filter = ""
 		pane.applyFilter(visible)
 	default:
-		if len(msg.Runes) > 0 {
-			pane.filter += string(msg.Runes)
+		if text := inputText(msg.Runes); text != "" {
+			pane.filter += text
 			pane.applyFilter(visible)
 		}
 	}

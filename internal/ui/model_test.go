@@ -2561,3 +2561,29 @@ func TestMouseClickRespectsTheScrollOffset(t *testing.T) {
 		t.Fatalf("click three rows into a pane scrolled to %d selected %d, want %d", 7, model.local.cursor, want)
 	}
 }
+
+func TestConnectFormTypesQInTextFieldsInsteadOfCancelling(t *testing.T) {
+	model := droppedModel(t)
+	model.openConnectForm()
+	model.connectField = connectFieldName
+	updated, _ := model.updateKey(runes("q"))
+	got := updated.(Model)
+	if got.overlay != overlayConnect {
+		t.Fatal("q in a text field closed the connect form")
+	}
+	if !strings.Contains(got.connectForm.name, "q") {
+		t.Fatalf("q was not typed into the name field: %q", got.connectForm.name)
+	}
+}
+
+func TestPastedLineBreaksNeverReachConnectFormFields(t *testing.T) {
+	model := droppedModel(t)
+	model.openConnectForm()
+	model.connectField = connectFieldPassword
+	model.connectForm.auth = authIndex("password")
+	paste := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("hunter2\r\n"), Paste: true}
+	updated, _ := model.updateKey(paste)
+	if got := updated.(Model).connectForm.password; got != "hunter2" {
+		t.Fatalf("pasted password = %q, want the line break stripped", got)
+	}
+}

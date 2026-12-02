@@ -142,8 +142,8 @@ func (m *Model) handleHelpKey(msg tea.KeyMsg) tea.Cmd {
 		m.helpQuery = ""
 		m.helpOffset = 0
 	default:
-		if len(msg.Runes) > 0 {
-			m.helpQuery += string(msg.Runes)
+		if text := inputText(msg.Runes); text != "" {
+			m.helpQuery += text
 			m.helpOffset = 0
 			m.clampHelpOffset()
 		}
