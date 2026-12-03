@@ -100,6 +100,17 @@ type model struct {
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		if os.Args[1] != "aur" {
+			fmt.Fprintln(os.Stderr, "usage: release.sh [aur [vX.Y.Z]]")
+			os.Exit(2)
+		}
+		if err := runAURCommand(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "release aur:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	info, err := inspectRepo()
 	ti := textinput.New()
 	ti.Prompt = ""
@@ -313,7 +324,7 @@ func (m model) updateReview(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.confirmExpiry = now.Add(8 * time.Second)
 			return m, nil
 		}
-		m.steps = buildReleaseSteps(m.info, m.nextVersion, strings.TrimSpace(m.commitInput.Value()))
+		m.steps = append(buildReleaseSteps(m.info, m.nextVersion, strings.TrimSpace(m.commitInput.Value())), aurSteps(m.info, m.nextVersion)...)
 		m.stepState = make([]int, len(m.steps))
 		m.stepIndex = 0
 		m.stepState[0] = 1
@@ -426,7 +437,7 @@ func (m model) viewReview() string {
 	b.WriteString("origin/main, then tag " + m.nextVersion)
 	b.WriteString("\n")
 	b.WriteString(label("Release"))
-	b.WriteString("GitHub Actions builds archives, checksums, and release notes")
+	b.WriteString("GitHub Actions builds archives and checksums; then " + aurPackage + " is updated on the AUR")
 	b.WriteString("\n\n")
 	b.WriteString(dim.Render("Files that will be staged"))
 	b.WriteString("\n")
@@ -442,7 +453,7 @@ func (m model) viewReview() string {
 		}
 	}
 	b.WriteString("\n")
-	b.WriteString(dim.Render("Pipeline: test → diff check → sync check → stage → commit → push → tag → release"))
+	b.WriteString(dim.Render("Pipeline: test → diff check → sync check → stage → commit → push → tag → release assets → AUR"))
 	b.WriteString("\n\n")
 	if m.info.branch != "main" {
 		b.WriteString(errStyle.Render("Cannot release: switch to main first."))
@@ -488,16 +499,16 @@ func (m model) viewRunning() string {
 		}
 	}
 	b.WriteString("\n")
-	b.WriteString(dim.Render("Please keep this terminal open until the tag is pushed."))
+	b.WriteString(dim.Render("Please keep this terminal open until the AUR is updated."))
 	return frame(m.width, b.String())
 }
 
 func (m model) viewDone() string {
 	var b strings.Builder
 	if m.published {
-		b.WriteString(okStyle.Bold(true).Render("✓ " + m.nextVersion + " release started"))
+		b.WriteString(okStyle.Bold(true).Render("✓ " + m.nextVersion + " released"))
 		b.WriteString("\n\n")
-		b.WriteString("The tag is on GitHub and the release workflow is building the platform archives.")
+		b.WriteString("The GitHub release is published and " + aurPackage + " is updated on the AUR.")
 		if m.info.actionsURL != "" {
 			b.WriteString("\n\n")
 			b.WriteString(label("Actions"))
@@ -513,10 +524,18 @@ func (m model) viewDone() string {
 		b.WriteString("\n\n")
 		b.WriteString(errStyle.Render(m.failure.Error()))
 		b.WriteString("\n\n")
-		if m.stepIndex < len(m.steps) && m.steps[m.stepIndex].name == "Push release tag" {
+		failed := ""
+		if m.stepIndex < len(m.steps) {
+			failed = m.steps[m.stepIndex].name
+		}
+		switch failed {
+		case "Push release tag":
 			b.WriteString(warnStyle.Render("The local tag may exist. Resume with:"))
 			b.WriteString("\n  git push origin refs/tags/" + m.nextVersion)
-		} else {
+		case waitReleaseStep, publishAURStep:
+			b.WriteString(warnStyle.Render("The tag is pushed. Once the release workflow succeeds, resume with:"))
+			b.WriteString("\n  ./release.sh aur " + m.nextVersion)
+		default:
 			b.WriteString("Fix the reported issue, then run the release TUI again.")
 		}
 	}
