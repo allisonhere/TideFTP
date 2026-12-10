@@ -116,6 +116,19 @@ feature batches and may change behaviour.
 
 ### Added
 
+- **Fuzzy filter.** `/` now matches fuzzily: `qrf` finds
+  `quarterly_report_final.xlsx`, and `app css` (several words, any order)
+  needs every word to match. Results are ranked best first (prefix and
+  word-start hits ahead of scattered ones), the cursor lands on the top
+  match so `enter` opens it, and the matched letters are underlined. A query
+  with `*`, `?` or `[` is still a glob and keeps the listing's sort order.
+- **Scrolling in the panes.** The mouse wheel or trackpad scrolls the pane
+  under the pointer (and the Log or transfer rows in the bottom pane), moving
+  the cursor only when it would leave the screen. `home`/`g` and `end`/`G`
+  jump to the first and last row, `ctrl+u`/`ctrl+d` move half a page, and
+  `pgup`/`pgdown` now move a full page instead of 10 rows. Right and middle
+  clicks no longer move the cursor.
+
 - **Changelog in Settings.** Settings → Updates → Changelog (also in the
   command palette) shows these release notes inside the app, bundled with
   the build so they match the version you are running and work offline.

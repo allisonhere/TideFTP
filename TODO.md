@@ -12,7 +12,9 @@ Feature backlog, roughly prioritised. Not a spec; each needs its own design pass
 - [x] **Filter / search within a pane** — `/` opens a live filter on the
       focused pane: type to narrow the listing, `enter` accepts it (keys
       resume, listing stays narrowed), `esc` clears it. Glob when the query
-      has `*?[`, case-insensitive substring otherwise; `..` always stays
+      has `*?[`, otherwise a fuzzy subsequence match (case-insensitive,
+      several words must all match) ranked best first with the matched
+      letters underlined; `..` always stays
       visible. Per pane, dropped on navigation, kept across a refresh. The
       pane keeps the full listing in `filePane.allEntries` and exposes the
       filtered view as `entries`, so cursor/selection/render/mouse code is

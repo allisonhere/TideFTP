@@ -335,7 +335,7 @@ func (m Model) renderFilePane(renderer tideui.Renderer, pane filePane, width, he
 	offset := max(0, min(pane.offset, max(0, len(pane.entries)-visible)))
 	for index := offset; index < len(pane.entries) && len(rows) < height; index++ {
 		entry := pane.entries[index]
-		rows = append(rows, m.renderEntryRow(renderer, entry, index == pane.cursor, pane.selected[entry.Name], width))
+		rows = append(rows, m.renderEntryRow(renderer, entry, index == pane.cursor, pane.selected[entry.Name], width, pane.matchPositions(entry.Name)))
 	}
 	if shown, _ := pane.filterCounts(); shown == 0 {
 		label := "empty"
@@ -619,7 +619,9 @@ func entryPalette(renderer tideui.Renderer, entry domain.Entry, cursor, marked b
 	return bg, fg, name
 }
 
-func (m Model) renderEntryRow(renderer tideui.Renderer, entry domain.Entry, cursor, marked bool, width int) string {
+// renderEntryRow draws one file row. hits are the rune indexes of the name a
+// fuzzy filter matched, drawn bold and underlined; nil leaves the name plain.
+func (m Model) renderEntryRow(renderer tideui.Renderer, entry domain.Entry, cursor, marked bool, width int, hits []int) string {
 	bg, fg, nameColor := entryPalette(renderer, entry, cursor, marked)
 
 	mark := "  "
@@ -635,8 +637,41 @@ func (m Model) renderEntryRow(renderer tideui.Renderer, entry domain.Entry, curs
 	content := segment(bg, fg, mark) +
 		segment(bg, nameColor, m.entryIcon(renderer, entry)+" ") +
 		segment(bg, fg, meta) +
-		segment(bg, nameColor, entry.Name)
+		highlightedName(bg, nameColor, entry.Name, hits)
 	return clampView(content, width, 1, bg)
+}
+
+// highlightedName renders name in color, with the runes at the ascending
+// indexes in hits bold and underlined. It keeps the row's colors, so the
+// emphasis can never fall below the contrast entryPalette already ensured.
+func highlightedName(bg, color lipgloss.Color, name string, hits []int) string {
+	if len(hits) == 0 {
+		return segment(bg, color, name)
+	}
+	plain := lipgloss.NewStyle().Background(bg).Foreground(color)
+	marked := plain.Bold(true).Underline(true)
+	var out strings.Builder
+	runes := []rune(name)
+	hit := make([]bool, len(runes))
+	for _, i := range hits {
+		if i >= 0 && i < len(hit) {
+			hit[i] = true
+		}
+	}
+	for start := 0; start < len(runes); {
+		runHit := hit[start]
+		end := start + 1
+		for end < len(runes) && hit[end] == runHit {
+			end++
+		}
+		style := plain
+		if runHit {
+			style = marked
+		}
+		out.WriteString(style.Render(string(runes[start:end])))
+		start = end
+	}
+	return out.String()
 }
 
 // transferPalette resolves the colours one transfer row is painted with, on

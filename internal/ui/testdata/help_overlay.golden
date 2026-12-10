@@ -9,6 +9,9 @@
 │             │    ← → / h l                            focus local / remote pane    │             │
 │             │    up/down, k/j                                       move cursor    │             │
 │             │    pgup / pgdown                                   page up / down    │             │
+│             │    ctrl+u / ctrl+d                            half page up / down    │             │
+│             │    home / end, g / G                         jump to first / last    │             │
+│             │    mouse wheel                  scroll the pane under the pointer    │             │
 │             │    enter                                           open directory    │             │
 │             │    backspace                                     parent directory    │             │
 │             │                                                                      │             │
@@ -16,14 +19,11 @@
 │             │    space                                         toggle selection    │             │
 │             │    ctrl+a                                              select all    │             │
 │             │    esc                                   clear selection / cancel    │             │
-│             │    u                                                       upload    │             │
-│             │    d                                                     download    │             │
-│             │    M            mirror directory (sync changed files, opt. prune)    │             │
-╰─────────────│    r                                                      refresh    │─────────────╯
-╭─────────────│    /                           filter listing (glob or substring)    │─────────────╮
-│Transfers    │    s                        cycle sort: name / size / date / type    │        queue│
+╰─────────────│    u                                                       upload    │─────────────╯
+╭─────────────│    d                                                     download    │─────────────╮
+│Transfers    │    M            mirror directory (sync changed files, opt. prune)    │        queue│
 │  1 Queue (2x│                                                                      │             │
-│ ▰▰▰▰▰▱▱▱▱▱▱▱│  Rows  1-18/47                                                       │             │
+│ ▰▰▰▰▰▱▱▱▱▱▱▱│  Rows  1-18/50                                                       │             │
 │ ▰▰▰▰▰▰▰▰▰▰▰▰│    type search   up/down scroll   ctrl+u clear   esc close           │             │
 │↑ ▰▰▰▰▰▰▰▰▰▱▱│                                                                      │ transferring│
 ╰─────────────╰──────────────────────────────────────────────────────────────────────╯─────────────╯

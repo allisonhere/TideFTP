@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -215,7 +216,7 @@ func TestFilterAlwaysKeepsParentEntry(t *testing.T) {
 	}
 }
 
-func TestEntryMatchesFilter(t *testing.T) {
+func TestMatchFilter(t *testing.T) {
 	cases := []struct {
 		name, query string
 		want        bool
@@ -228,12 +229,64 @@ func TestEntryMatchesFilter(t *testing.T) {
 		{"photo.JPG", "*.jpg", true},
 		{"anything", "", true},
 		{parentEntryName, "nomatch", true},
-		{"a[b", "a[b", true}, // invalid glob falls back to substring
+		{"a[b", "a[b", true},                          // invalid glob falls back to a plain match
+		{"quarterly_report_final.xlsx", "qrf", true},  // fuzzy: scattered subsequence
+		{"quarterly_report_final.xlsx", "frq", false}, // order matters
+		{"app.css", "css app", true},                  // every term must match, in any order
+		{"app.css", "css zip", false},
 	}
 	for _, c := range cases {
-		if got := entryMatchesFilter(c.name, c.query); got != c.want {
-			t.Errorf("entryMatchesFilter(%q, %q) = %v, want %v", c.name, c.query, got, c.want)
+		if _, got := matchFilter(c.name, c.query); got != c.want {
+			t.Errorf("matchFilter(%q, %q) = %v, want %v", c.name, c.query, got, c.want)
 		}
+	}
+}
+
+func TestFuzzyFilterRanksBestMatchFirstAndKeepsParent(t *testing.T) {
+	pane := filePane{allEntries: []domain.Entry{
+		{Name: parentEntryName, Kind: domain.EntryDir},
+		{Name: "a_big_config_backup.tar"},
+		{Name: "notes.txt"},
+		{Name: "config.toml"},
+		{Name: "misc-conf.old"},
+	}}
+	pane.filter = "conf"
+	pane.editedFilter(20)
+
+	var got []string
+	for _, e := range pane.entries {
+		got = append(got, e.Name)
+	}
+	want := []string{parentEntryName, "config.toml", "misc-conf.old", "a_big_config_backup.tar"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ranked entries = %v, want %v", got, want)
+	}
+	if pane.cursor != 1 {
+		t.Fatalf("cursor = %d, want it on the best match (row 1, below %q)", pane.cursor, parentEntryName)
+	}
+
+	pane.clearFilter(20)
+	if pane.entries[1].Name != "a_big_config_backup.tar" {
+		t.Fatalf("clearing the filter left %q second, want the original order restored", pane.entries[1].Name)
+	}
+}
+
+func TestGlobFilterKeepsSortOrder(t *testing.T) {
+	pane := filePane{allEntries: []domain.Entry{{Name: "b.go"}, {Name: "a.go"}, {Name: "c.txt"}}, filter: "*.go"}
+	pane.applyFilter(20)
+	if len(pane.entries) != 2 || pane.entries[0].Name != "b.go" || pane.entries[1].Name != "a.go" {
+		t.Fatalf("glob result = %+v, want [b.go a.go] in listing order", pane.entries)
+	}
+}
+
+func TestMatchPositionsOnlyForFuzzyQueries(t *testing.T) {
+	pane := filePane{filter: "ac"}
+	if got := pane.matchPositions("app.css"); !slices.Equal(got, []int{0, 4}) {
+		t.Fatalf("matchPositions = %v, want [0 4]", got)
+	}
+	pane.filter = "*.css"
+	if got := pane.matchPositions("app.css"); got != nil {
+		t.Fatalf("a glob query highlighted %v, want nothing", got)
 	}
 }
 

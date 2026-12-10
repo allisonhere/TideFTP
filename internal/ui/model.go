@@ -1235,10 +1235,22 @@ func (m Model) updateKey(msg tea.KeyMsg) (result tea.Model, cmd tea.Cmd) {
 		m.moveCursor(1)
 	case "pgup":
 		manualScroll = m.focus == focusQueue
-		m.moveCursor(-10)
+		m.moveCursor(-m.pageRows())
 	case "pgdown":
 		manualScroll = m.focus == focusQueue
-		m.moveCursor(10)
+		m.moveCursor(m.pageRows())
+	case "ctrl+u":
+		manualScroll = m.focus == focusQueue
+		m.moveCursor(-max(1, m.pageRows()/2))
+	case "ctrl+d":
+		manualScroll = m.focus == focusQueue
+		m.moveCursor(max(1, m.pageRows()/2))
+	case "home", "g":
+		manualScroll = m.focus == focusQueue
+		m.jumpCursor(false)
+	case "end", "G":
+		manualScroll = m.focus == focusQueue
+		m.jumpCursor(true)
 	case "enter":
 		cmd = m.activateCursor()
 	case "backspace":
@@ -1367,7 +1379,16 @@ func (m Model) updateKey(msg tea.KeyMsg) (result tea.Model, cmd tea.Cmd) {
 }
 
 func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if msg.Action != tea.MouseActionPress && msg.Action != tea.MouseActionMotion {
+	// Wheel ticks arrive as presses of a wheel "button"; only the left
+	// button clicks or drags. Right and middle clicks do nothing.
+	scroll := 0
+	switch {
+	case msg.Button == tea.MouseButtonWheelUp && msg.Action == tea.MouseActionPress:
+		scroll = -wheelScrollRows
+	case msg.Button == tea.MouseButtonWheelDown && msg.Action == tea.MouseActionPress:
+		scroll = wheelScrollRows
+	case msg.Button == tea.MouseButtonLeft && (msg.Action == tea.MouseActionPress || msg.Action == tea.MouseActionMotion):
+	default:
 		return m, nil
 	}
 	// topPaneHeight is what View actually draws with, so the hit test and
@@ -1375,16 +1396,28 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	topHeight := m.topPaneHeight()
 	bottomStart := 1 + topHeight
 	localWidth := max(20, int(float64(m.width)*m.fileSplit.Value()))
+	visible := m.filePaneVisibleRows()
 	switch {
 	case msg.Y < bottomStart && msg.X < localWidth:
 		m.focus = focusLocal
-		m.cursorFromMouse(&m.local, msg.Y)
+		if scroll != 0 {
+			m.local.scrollBy(scroll, visible)
+		} else {
+			m.cursorFromMouse(&m.local, msg.Y)
+		}
 	case msg.Y < bottomStart:
 		if m.focusRemotePane() {
-			m.cursorFromMouse(&m.remote, msg.Y)
+			if scroll != 0 {
+				m.remote.scrollBy(scroll, visible)
+			} else {
+				m.cursorFromMouse(&m.remote, msg.Y)
+			}
 		}
 	default:
 		m.focus = focusQueue
+		if scroll != 0 {
+			m.scrollBottom(scroll)
+		}
 	}
 	return m, nil
 }
@@ -3009,6 +3042,74 @@ func (m *Model) cursorFromMouse(pane *filePane, y int) {
 	}
 	pane.cursor = pane.offset + row
 	pane.clamp(m.filePaneVisibleRows())
+}
+
+// wheelScrollRows is how many rows one mouse-wheel notch scrolls a pane.
+const wheelScrollRows = 3
+
+// scrollBy scrolls the window by delta rows (negative is up) and, if that
+// leaves the cursor outside it, pulls the cursor to the nearest visible
+// row. The cursor only moves when it has to, so a wheel never changes what
+// enter acts on while that row is still on screen.
+func (p *filePane) scrollBy(delta, visible int) {
+	visible = max(1, visible)
+	p.offset = min(max(0, p.offset+delta), max(0, len(p.entries)-visible))
+	p.cursor = min(max(p.cursor, p.offset), p.offset+visible-1)
+	p.cursor = min(max(0, p.cursor), max(0, len(p.entries)-1))
+}
+
+// scrollBottom is the wheel over the transfers pane: it scrolls the log, or
+// the rows of a transfer tab, and leaves the fixed Stats view alone.
+func (m *Model) scrollBottom(delta int) {
+	switch {
+	case m.bottomTab == tabStats:
+	case !m.bottomTabHasRows():
+		m.bottomOffset += delta
+		m.clampBottomOffset()
+	default:
+		visible := max(1, m.bottomVisibleRows())
+		m.bottomOffset += delta
+		m.clampBottomOffset()
+		m.bottomCursor = min(max(m.bottomCursor, m.bottomOffset), m.bottomOffset+visible-1)
+		m.clampBottomCursor()
+	}
+}
+
+// pageRows is how many rows a full page is in the focused pane.
+func (m Model) pageRows() int {
+	if m.focus == focusQueue {
+		return max(1, m.bottomVisibleRows())
+	}
+	return m.filePaneVisibleRows()
+}
+
+// jumpCursor moves the focused pane to its first row, or its last when end
+// is set. The Log tab scrolls to its top or bottom; Stats has nothing to
+// move.
+func (m *Model) jumpCursor(end bool) {
+	last := func(n int) int {
+		if end {
+			return max(0, n-1)
+		}
+		return 0
+	}
+	switch m.focus {
+	case focusLocal:
+		m.local.cursor = last(len(m.local.entries))
+	case focusRemote:
+		m.remote.cursor = last(len(m.remote.entries))
+	case focusQueue:
+		switch {
+		case m.bottomTab == tabStats:
+		case !m.bottomTabHasRows():
+			m.bottomOffset = 0
+			if end {
+				m.bottomOffset = max(0, m.bottomRowCount()-m.bottomVisibleRows())
+			}
+		default:
+			m.bottomCursor = last(len(m.bottomTabTransfers()))
+		}
+	}
 }
 
 func (m *Model) setStatus(value string) {

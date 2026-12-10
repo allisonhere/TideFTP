@@ -77,7 +77,8 @@ differences between the two FTPS modes.
 | `u`, `d` | Upload or download |
 | `M` | Plan a directory mirror |
 | `v`, `e` | Preview or edit a file |
-| `/`, `s`, `S` | Filter, sort, or reverse the sort |
+| `/`, `s`, `S` | Fuzzy-filter (or glob), sort, or reverse the sort |
+| `g`, `G`, `Ctrl+u`, `Ctrl+d` | Jump to first or last row, or move half a page (the mouse wheel scrolls too) |
 | `b`, `B` | Open bookmarks or toggle one |
 | `Delete` | Delete selected items after confirmation |
 | `1` through `5` | Open Queue, Failed, History, Log, or Stats |
