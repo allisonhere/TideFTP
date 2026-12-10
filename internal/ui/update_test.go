@@ -341,7 +341,7 @@ func TestSettingsCheckOnStartupTogglesAndPersists(t *testing.T) {
 	model.width, model.height = 120, 36
 	model = openSettingsAt(t, model, settingsFieldUpdateCheck)
 
-	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
+	model = press(t, model, runes("-"))
 
 	if model.updates.CheckOnStartup {
 		t.Fatal("the toggle did not turn the startup check off")

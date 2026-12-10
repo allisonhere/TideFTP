@@ -65,7 +65,7 @@ func (m Model) settingsToggleOn(field settingsField) bool {
 func (m Model) settingsFieldHint(field settingsField) string {
 	switch field {
 	case settingsFieldTheme:
-		return "‹› steps through themes live; enter browses them"
+		return "right and - step through themes; enter browses them"
 	case settingsFieldDensity:
 		return "comfortable adds spacing; compact fits more rows"
 	case settingsFieldShadow:
@@ -186,9 +186,10 @@ func (m Model) renderSettings(renderer tideui.Renderer) *tideui.Overlay {
 	if m.settingsDetail {
 		rows = append(rows, renderer.RenderSoftHints(contentWidth,
 			tideui.SoftHint{Key: "up/down", Label: "field"},
-			tideui.SoftHint{Key: "left/right", Label: "change"},
+			tideui.SoftHint{Key: "right", Label: "change"},
+			tideui.SoftHint{Key: "-", Label: "previous"},
 			tideui.SoftHint{Key: "enter", Label: "select"},
-			tideui.SoftHint{Key: "esc", Label: "sections"},
+			tideui.SoftHint{Key: "left/esc", Label: "sections"},
 		))
 	} else {
 		rows = append(rows, renderer.RenderSoftHints(contentWidth,

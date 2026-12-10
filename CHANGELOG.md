@@ -140,8 +140,8 @@ feature batches and may change behaviour.
   the rows of the highlighted one on the right. The focused row gets a rail
   and a brighter label instead of a filled bar, toggles read `● on` / `○ off`,
   and a quiet line under each row says what it does. `↑↓` pick a section,
-  `→` or `enter` steps in, `←→` change a row, `esc` steps back out (and closes
-  from the sections). Rows still apply and save as you change them, and the
+  `→` or `enter` steps in, `→`/`space` change a row (and `-` changes it back),
+  `←` or `esc` steps back out to the sections (and `esc` closes from there). Rows still apply and save as you change them, and the
   panes scroll on short terminals instead of running off the screen.
 
 - **Changelog in Settings.** Settings → Updates → Changelog (also in the

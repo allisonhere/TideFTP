@@ -501,10 +501,11 @@ func (m *Model) activateSettingsField() tea.Cmd {
 // handleSettingsKey routes keys while the settings overlay is open. Like
 // TideMail's settings it has two panes: the sections on the left and the
 // rows of the highlighted section on the right. In the sections pane up/down
-// pick a section and right (or enter) steps into it; in the rows pane up/down
-// pick a row, h/left and l/right change it live, enter activates it (see
-// activateSettingsField), and esc steps back out. Every row applies and
-// persists as it changes, so there is nothing to save.
+// pick a section and right (or enter) steps into it. In the rows pane up/down
+// pick a row, right/space change it forward and - back (live), enter activates
+// it (see activateSettingsField), and left or esc step back out to the
+// sections: with no text field to edit, left never has a caret to move. Every
+// row applies and persists as it changes, so there is nothing to save.
 func (m *Model) handleSettingsKey(msg tea.KeyMsg) tea.Cmd {
 	key := msg.String()
 	if key == "q" || key == "," {
@@ -531,10 +532,14 @@ func (m *Model) handleSettingsKey(msg tea.KeyMsg) tea.Cmd {
 		m.moveSettingsCursor(-1)
 	case "down", "j", "tab":
 		m.moveSettingsCursor(1)
-	case "h", "left":
-		return m.cycleSettingsField(-1)
-	case "l", "right":
+	case "left", "h":
+		// Nothing in Settings is a text field, so left is never needed for
+		// moving a caret: it always steps back out to the sections.
+		m.settingsDetail = false
+	case "right", "l", "+", "=", " ":
 		return m.cycleSettingsField(1)
+	case "-", "_":
+		return m.cycleSettingsField(-1)
 	case "enter":
 		return m.activateSettingsField()
 	}

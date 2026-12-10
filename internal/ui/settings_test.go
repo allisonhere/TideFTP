@@ -94,7 +94,7 @@ func TestSettingsTogglesShadowAndIconsAndPersists(t *testing.T) {
 	model.width, model.height = 120, 36
 
 	model = openSettingsAt(t, model, settingsFieldShadow)
-	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
+	model = press(t, model, runes("-"))
 	if model.shadow {
 		t.Fatalf("shadow = true after toggling, want false")
 	}
@@ -169,7 +169,7 @@ func TestSettingsMaxParallelRespectsDirectionAndClamps(t *testing.T) {
 	model.maxParallel = 1
 	model = openSettingsAt(t, model, settingsFieldMaxParallel)
 
-	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
+	model = press(t, model, runes("-"))
 	if model.maxParallel != 1 {
 		t.Fatalf("maxParallel after - at the floor = %d, want clamped to 1", model.maxParallel)
 	}
@@ -202,7 +202,7 @@ func TestSettingsEditorCyclesAndPersists(t *testing.T) {
 		t.Fatalf("cycling the Editor row did not persist: saved = %+v", saved)
 	}
 
-	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
+	model = press(t, model, runes("-"))
 	if model.editorSetting != "" {
 		t.Fatalf("editorSetting after cycling back = %q, want \"\" (auto)", model.editorSetting)
 	}
@@ -229,13 +229,13 @@ func TestSettingsThemeCyclesLiveWithoutLeavingSettings(t *testing.T) {
 		t.Fatalf("theme after one right = %q, want %q (the next entry in appThemes)", model.theme.Name, themes[1].Name)
 	}
 
-	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
+	model = press(t, model, runes("-"))
 	if model.theme.Name != start {
 		t.Fatalf("theme after cycling back left = %q, want the original %q", model.theme.Name, start)
 	}
 
-	// Cycling left from the first theme wraps to the last.
-	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
+	// Stepping back from the first theme wraps to the last.
+	model = press(t, model, runes("-"))
 	if model.theme.Name != themes[len(themes)-1].Name {
 		t.Fatalf("theme after wrapping left = %q, want the last entry %q", model.theme.Name, themes[len(themes)-1].Name)
 	}
@@ -308,5 +308,30 @@ func TestSettingsRowsScrollOnShortTerminals(t *testing.T) {
 	}
 	if lines := strings.Count(bottom, "\n") + 1; lines > model.height {
 		t.Fatalf("view is %d lines tall on a %d-row terminal", lines, model.height)
+	}
+}
+
+// Nothing in Settings is a text field, so left has no caret to move: it
+// steps back out to the sections, and never changes the row.
+func TestSettingsLeftReturnsToSectionsWithoutChangingTheRow(t *testing.T) {
+	model := loadedModel(t, newScriptedEngine())
+	model = openSettingsAt(t, model, settingsFieldDensity)
+	before := model.density
+
+	for _, key := range []tea.KeyMsg{{Type: tea.KeyLeft}, runes("h")} {
+		model = openSettingsAt(t, loadedModel(t, newScriptedEngine()), settingsFieldDensity)
+		model = press(t, model, key)
+		if model.settingsDetail {
+			t.Fatalf("%v left the rows pane focused", key)
+		}
+		if model.overlay != overlaySettings {
+			t.Fatalf("%v closed the overlay; it should only return to the sections", key)
+		}
+		if model.density != before {
+			t.Fatalf("%v changed Density", key)
+		}
+		if got := model.settingsSection(); got != settingsSectionOf(settingsFieldDensity) {
+			t.Fatalf("%v moved to section %d", key, got)
+		}
 	}
 }
