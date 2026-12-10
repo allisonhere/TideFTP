@@ -91,15 +91,37 @@ func TestSettingsPanelPaintsEveryCell(t *testing.T) {
 		settingsFieldTheme, settingsFieldMaxParallel, settingsFieldScanLimit,
 		settingsFieldReconnect, settingsFieldEditor, settingsFieldNotify, settingsFieldUpdateStatus,
 	} {
+		plain := strings.Split(ansi.Strip(openSettingsAt(t, base, field).View()), "\n")
 		screen := openSettingsAt(t, base, field).View()
-		// Row 0 is the app's title bar and the last is its status bar; the
-		// panel lives between them.
+
+		// Find the panel: its top border carries the title.
+		top, left := -1, 0
+		for y, line := range plain {
+			if i := strings.Index(line, "╭─ tideftp · settings"); i >= 0 {
+				top, left = y, ansi.StringWidth(line[:i])
+				break
+			}
+		}
+		if top < 0 {
+			t.Fatalf("settings on %s: panel not found on screen", settingsFieldLabel(field))
+		}
+		right := left + base.settingsPanelWidth() + 2
+		bottom := top + base.settingsBodyRows() + 6
+
 		for y, cols := range unpaintedCells(screen) {
-			if y == 0 || y >= base.height-1 {
+			if y < top || y >= bottom {
 				continue
 			}
-			t.Errorf("settings on %s: row %d has %d unpainted cells, first at columns %v\n%s",
-				settingsFieldLabel(field), y, len(cols), cols[:min(6, len(cols))], ansi.Strip(strings.Split(screen, "\n")[y]))
+			var inside []int
+			for _, x := range cols {
+				if x >= left && x < right {
+					inside = append(inside, x)
+				}
+			}
+			if len(inside) > 0 {
+				t.Errorf("settings on %s: row %d has %d unpainted cells inside the panel, first at columns %v\n%s",
+					settingsFieldLabel(field), y, len(inside), inside[:min(6, len(inside))], plain[y])
+			}
 		}
 	}
 }

@@ -11,6 +11,9 @@ Settings look and behave like TideMail's (`~/Projects/tidemail`,
 
 - Two panes: a sidebar of sections (the current one in capitals and the accent
   color, the rest muted) and the rows of that section on the right.
+- It is a floating panel (up to 100 columns wide, at most 21 rows of content),
+  centered over the app. **Never make it full screen**; the owner does not
+  want that.
 - The focused row is marked with a `▌` rail and a brighter label, not a filled
   bar. Toggles read `● on` / `○ off`; pickers show the value with `‹›`; each row
   has a quiet `· hint` line under it saying what it does.

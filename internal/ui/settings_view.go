@@ -154,17 +154,23 @@ func (p settingsPalette) fit(s string, width int) string {
 	return clampView(ansi.Truncate(s, width, ""), width, 1, p.surface)
 }
 
-// settingsBodyRows is the height of the two panes. The overlay takes the whole
-// screen between the title and status rows, so nothing of the panes behind it
-// shows around it. The panel adds six rows of its own: border, padding, the
-// blank line and hints, padding, border.
+// settingsBodyRows is the height of the two panes: tall enough for a section
+// to be useful, short enough to leave the app's title and status rows alone.
+// The panel adds six rows of its own: border, padding, the blank line and
+// hints, padding, border.
 func (m Model) settingsBodyRows() int {
-	return max(6, m.height-8)
+	return min(21, max(8, m.height-11))
+}
+
+// settingsPanelWidth is the width of the panel's inside; the border adds two
+// more columns. It is a floating panel, not a full-screen takeover.
+func (m Model) settingsPanelWidth() int {
+	return min(100, max(44, m.width-6))
 }
 
 func (m Model) renderSettings(renderer tideui.Renderer) *tideui.Overlay {
 	p := m.settingsPaletteFor(renderer)
-	width := max(44, m.width-2) // the panel is two columns wider than this
+	width := m.settingsPanelWidth()
 	contentWidth := width - 4
 	leftW := min(18, max(12, contentWidth/4))
 	rightW := contentWidth - leftW - 1
