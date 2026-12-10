@@ -255,7 +255,7 @@ func (m Model) settingsRows(p settingsPalette, width, section int) (lines []stri
 		if g := settingsGroup(field); g != group {
 			group = g
 			if g != "" {
-				lines = append(lines, p.fit("  "+p.style(p.accent).Render(g), width), p.fit("", width))
+				lines = append(lines, p.fit(p.style(p.accent).Render("  "+g), width), p.fit("", width))
 			}
 		}
 		focused := m.settingsDetail && i == m.settingsCursor
