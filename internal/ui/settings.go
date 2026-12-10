@@ -19,25 +19,25 @@ import (
 type settingsField int
 
 const (
+	// Declared grouped by section (see settingsSectionOf).
 	settingsFieldTheme settingsField = iota
 	settingsFieldDensity
 	settingsFieldShadow
 	settingsFieldIcons
 	settingsFieldPillEnds
 	settingsFieldMaxParallel
+	settingsFieldConflict
+	settingsFieldVerify
 	settingsFieldScanLimit
 	settingsFieldScanWorkers
-	settingsFieldEditor
-	settingsFieldVerify
 	settingsFieldReconnect
 	settingsFieldRecoverInterrupted
 	settingsFieldCheckConnectivity
-	settingsFieldConflict
+	settingsFieldEditor
 	settingsFieldNotify
-	// The update rows sit last so the settings people change often stay at
-	// the top. UpdateStatus is an action row whose meaning depends on the
-	// update state (check / install / restart), and UpdateIgnore only exists
-	// while there is something to ignore — see settingsFieldVisible.
+	// UpdateStatus is an action row whose meaning depends on the update
+	// state (check / install / restart), and UpdateIgnore only exists while
+	// there is something to ignore — see settingsFieldVisible.
 	settingsFieldUpdateCheck
 	settingsFieldUpdateStatus
 	settingsFieldUpdateIgnore
@@ -106,7 +106,7 @@ func settingsFieldLabel(field settingsField) string {
 	case settingsFieldUpdateCheck:
 		return "Check for updates"
 	case settingsFieldUpdateStatus:
-		return "Updates"
+		return "Status"
 	case settingsFieldUpdateIgnore:
 		return "Ignore this version"
 	case settingsFieldChangelog:
@@ -115,23 +115,39 @@ func settingsFieldLabel(field settingsField) string {
 	return ""
 }
 
-// settingsCategory groups related rows in the overlay without changing the
-// underlying field order or cursor semantics. Headers are presentation-only:
-// arrows still move only through settings a user can act on.
-func settingsCategory(field settingsField) string {
-	switch field {
-	case settingsFieldTheme, settingsFieldDensity, settingsFieldShadow, settingsFieldIcons, settingsFieldPillEnds:
-		return "Appearance"
-	case settingsFieldMaxParallel, settingsFieldScanLimit, settingsFieldScanWorkers:
-		return "Transfer performance"
-	case settingsFieldEditor, settingsFieldConflict, settingsFieldNotify:
-		return "Workflow"
-	case settingsFieldVerify, settingsFieldReconnect, settingsFieldRecoverInterrupted, settingsFieldCheckConnectivity:
-		return "Reliability"
-	case settingsFieldUpdateCheck, settingsFieldUpdateStatus, settingsFieldUpdateIgnore, settingsFieldChangelog:
-		return "Updates"
+// settingsSectionNames are the sidebar entries, in order.
+var settingsSectionNames = []string{"Display", "Transfers", "Connection", "General", "Updates"}
+
+// settingsSectionOf is the index into settingsSectionNames a row belongs to.
+// The fields are declared grouped by section, so it is a range test.
+func settingsSectionOf(field settingsField) int {
+	switch {
+	case field <= settingsFieldPillEnds:
+		return 0
+	case field <= settingsFieldScanWorkers:
+		return 1
+	case field <= settingsFieldCheckConnectivity:
+		return 2
+	case field <= settingsFieldNotify:
+		return 3
 	}
-	return "Settings"
+	return 4
+}
+
+// settingsGroup is the small heading a row sits under inside its section, or
+// "" for none. A heading is drawn whenever it changes from the row above.
+func settingsGroup(field settingsField) string {
+	switch field {
+	case settingsFieldMaxParallel, settingsFieldConflict, settingsFieldVerify:
+		return "Queue"
+	case settingsFieldScanLimit, settingsFieldScanWorkers:
+		return "Folder scans"
+	case settingsFieldEditor:
+		return "Editing"
+	case settingsFieldNotify:
+		return "Notifications"
+	}
+	return ""
 }
 
 func (m Model) settingsFieldValue(field settingsField) string {
@@ -198,9 +214,9 @@ func (m Model) settingsFieldValue(field settingsField) string {
 	case settingsFieldUpdateStatus:
 		return m.settingsUpdateStatus()
 	case settingsFieldUpdateIgnore:
-		return "enter"
+		return m.update.latest.Version
 	case settingsFieldChangelog:
-		return "what's new — enter"
+		return "what's new"
 	}
 	return ""
 }
@@ -281,14 +297,49 @@ func (m *Model) clampSettingsCursor() {
 	m.settingsCursor = min(max(0, m.settingsCursor), max(0, len(m.settingsVisibleFields())-1))
 }
 
-// moveSettingsCursor steps to the next (or previous) row, wrapping.
+// settingsSectionRows is the cursor positions (indexes into the visible
+// fields) of the rows in a section.
+func (m Model) settingsSectionRows(section int) []int {
+	var rows []int
+	for i, field := range m.settingsVisibleFields() {
+		if settingsSectionOf(field) == section {
+			rows = append(rows, i)
+		}
+	}
+	return rows
+}
+
+// settingsSection is the section the cursor is in.
+func (m Model) settingsSection() int {
+	return settingsSectionOf(m.settingsFieldAt(m.settingsCursor))
+}
+
+// moveSettingsSection steps to the next (or previous) section, wrapping, and
+// puts the cursor on its first row.
+func (m *Model) moveSettingsSection(delta int) {
+	n := len(settingsSectionNames)
+	next := ((m.settingsSection()+delta)%n + n) % n
+	if rows := m.settingsSectionRows(next); len(rows) > 0 {
+		m.settingsCursor = rows[0]
+	}
+}
+
+// moveSettingsCursor steps to the next (or previous) row of the current
+// section, wrapping inside it.
 func (m *Model) moveSettingsCursor(delta int) {
-	n := len(m.settingsVisibleFields())
-	if n == 0 {
-		m.settingsCursor = 0
+	rows := m.settingsSectionRows(m.settingsSection())
+	if len(rows) == 0 {
 		return
 	}
-	m.settingsCursor = ((m.settingsCursor+delta)%n + n) % n
+	at := slices.Index(rows, m.settingsCursor)
+	m.settingsCursor = rows[((at+delta)%len(rows)+len(rows))%len(rows)]
+}
+
+// openSettings shows the overlay on the sections pane, at the top.
+func (m *Model) openSettings() {
+	m.overlay = overlaySettings
+	m.settingsCursor = 0
+	m.settingsDetail = false
 }
 
 // themeIndex finds name's position among themes, defaulting to 0 (an
@@ -447,19 +498,38 @@ func (m *Model) activateSettingsField() tea.Cmd {
 	return m.cycleSettingsField(1)
 }
 
-// handleSettingsKey routes keys while the settings overlay is open:
-// up/down move the row cursor, h/left and l/right cycle the row under it
-// live, enter activates it (see activateSettingsField) — the same shape
-// handleConnectKey uses for the connect form's picker fields, scaled down
-// since every settings row is a fixed, always-visible cycle rather than a
-// mix of free text and conditionally shown fields.
+// handleSettingsKey routes keys while the settings overlay is open. Like
+// TideMail's settings it has two panes: the sections on the left and the
+// rows of the highlighted section on the right. In the sections pane up/down
+// pick a section and right (or enter) steps into it; in the rows pane up/down
+// pick a row, h/left and l/right change it live, enter activates it (see
+// activateSettingsField), and esc steps back out. Every row applies and
+// persists as it changes, so there is nothing to save.
 func (m *Model) handleSettingsKey(msg tea.KeyMsg) tea.Cmd {
-	switch msg.String() {
-	case "esc", "q", ",":
+	key := msg.String()
+	if key == "q" || key == "," {
 		m.overlay = overlayNone
-	case "up", "k":
+		return nil
+	}
+	if !m.settingsDetail {
+		switch key {
+		case "esc":
+			m.overlay = overlayNone
+		case "up", "k":
+			m.moveSettingsSection(-1)
+		case "down", "j":
+			m.moveSettingsSection(1)
+		case "right", "l", "enter", "tab":
+			m.settingsDetail = true
+		}
+		return nil
+	}
+	switch key {
+	case "esc":
+		m.settingsDetail = false
+	case "up", "k", "shift+tab":
 		m.moveSettingsCursor(-1)
-	case "down", "j":
+	case "down", "j", "tab":
 		m.moveSettingsCursor(1)
 	case "h", "left":
 		return m.cycleSettingsField(-1)

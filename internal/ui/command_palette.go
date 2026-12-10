@@ -230,8 +230,7 @@ func (m *Model) runPaletteCommand(id commandID) tea.Cmd {
 		m.overlay = overlayTheme
 		m.themePicker.Open(m.theme.Name)
 	case commandSettings:
-		m.overlay = overlaySettings
-		m.settingsCursor = 0
+		m.openSettings()
 	case commandCheckUpdates:
 		m.update.state = updateChecking
 		m.setStatus("checking for updates…")

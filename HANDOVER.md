@@ -18,8 +18,10 @@
   normal confirmation. It shows spinner, phase, file/folder/byte counts,
   current path, and elapsed time. `Esc` cancels the scan; late worker messages
   are retired and cannot reopen a prompt.
-- Settings are grouped as Appearance, Transfer performance, Workflow,
-  Reliability, and Updates. Reconnect now displays its effective window and
+- Settings are a TideMail-style two-pane overlay (`internal/ui/settings_view.go`):
+  sections Display, Transfers, Connection, General and Updates on the left,
+  the rows of the current one on the right. See `AGENTS.md`: do not go back to
+  a flat list. Reconnect displays its effective window and
   interrupted-transfer recovery is independently configurable.
 
 ## Flaky connection behavior

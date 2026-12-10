@@ -440,6 +440,9 @@ type Model struct {
 	// settings.go), the same way connectField selects a row in the connect
 	// form.
 	settingsCursor int
+	// settingsDetail is true while the rows pane has focus and false while
+	// the sections pane does.
+	settingsDetail bool
 
 	fileSplit   tideui.PaneRatio
 	bottomSplit tideui.PaneRatio
@@ -1343,8 +1346,7 @@ func (m Model) updateKey(msg tea.KeyMsg) (result tea.Model, cmd tea.Cmd) {
 		m.overlay = overlayTheme
 		m.themePicker.Open(m.theme.Name)
 	case ",":
-		m.overlay = overlaySettings
-		m.settingsCursor = 0
+		m.openSettings()
 	case "?":
 		m.openHelpOverlay()
 	case "A":

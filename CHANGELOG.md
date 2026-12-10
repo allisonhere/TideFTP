@@ -135,8 +135,14 @@ feature batches and may change behaviour.
   verification to finish, and stays quiet for a batch you canceled. It uses
   `osascript` on macOS and `notify-send` on Linux; if the tool is missing the
   row says so and the reason is written to the Log tab.
-- **Settings scrolls on short terminals.** The list now follows the cursor
-  instead of running off the bottom of the screen.
+- **Settings redesigned, TideMail style.** Settings (`,`) is now two panes: the
+  sections (Display, Transfers, Connection, General, Updates) on the left and
+  the rows of the highlighted one on the right. The focused row gets a rail
+  and a brighter label instead of a filled bar, toggles read `● on` / `○ off`,
+  and a quiet line under each row says what it does. `↑↓` pick a section,
+  `→` or `enter` steps in, `←→` change a row, `esc` steps back out (and closes
+  from the sections). Rows still apply and save as you change them, and the
+  panes scroll on short terminals instead of running off the screen.
 
 - **Changelog in Settings.** Settings → Updates → Changelog (also in the
   command palette) shows these release notes inside the app, bundled with

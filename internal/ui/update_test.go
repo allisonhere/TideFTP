@@ -296,7 +296,7 @@ func TestSettingsIgnoreRowIsConditionalAndClampsTheCursor(t *testing.T) {
 	}
 
 	// Park on Ignore and activate it.
-	model.overlay = overlaySettings
+	model.overlay, model.settingsDetail = overlaySettings, true
 	model.settingsCursor = ignoreRow
 	model = settle(t, model, model.activateSettingsField())
 
@@ -312,7 +312,7 @@ func TestSettingsIgnoreRowIsConditionalAndClampsTheCursor(t *testing.T) {
 // an install — the action rows only respond to enter.
 func TestSettingsActionRowsIgnoreLeftRight(t *testing.T) {
 	model := availableModel(t, "v0.3.0")
-	model.overlay = overlaySettings
+	model.overlay, model.settingsDetail = overlaySettings, true
 	before := model.status
 
 	for row, field := range model.settingsVisibleFields() {
@@ -339,11 +339,8 @@ func TestSettingsCheckOnStartupTogglesAndPersists(t *testing.T) {
 	dialer := &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()}
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, cfg, save, nil, "")
 	model.width, model.height = 120, 36
+	model = openSettingsAt(t, model, settingsFieldUpdateCheck)
 
-	model = press(t, model, runes(","))
-	for model.settingsFieldAt(model.settingsCursor) != settingsFieldUpdateCheck {
-		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
-	}
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
 
 	if model.updates.CheckOnStartup {

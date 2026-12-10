@@ -129,7 +129,7 @@ func TestNotifySettingTogglesAndPersists(t *testing.T) {
 	model, _ := loadedModelWithDialer(t, &stubDialer{fs: fakefs.NewRemote(), engine: newScriptedEngine()})
 	var saved bool
 	model.save = func(c config.Config) error { saved = c.NotifyOnComplete; return nil }
-	model.overlay = overlaySettings
+	model.overlay, model.settingsDetail = overlaySettings, true
 	for i, f := range model.settingsVisibleFields() {
 		if f == settingsFieldNotify {
 			model.settingsCursor = i

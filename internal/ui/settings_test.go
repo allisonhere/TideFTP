@@ -14,6 +14,28 @@ import (
 	"tideftp/internal/session"
 )
 
+// openSettingsAt opens the overlay and walks to field with the real keys:
+// down through the sections, right into the rows, down to the row.
+func openSettingsAt(t *testing.T, model Model, field settingsField) Model {
+	t.Helper()
+	model = press(t, model, runes(","))
+	for range len(settingsSectionNames) {
+		if model.settingsSection() == settingsSectionOf(field) {
+			break
+		}
+		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
+	}
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
+	for range int(settingsFieldCount) {
+		if model.settingsFieldAt(model.settingsCursor) == field {
+			return model
+		}
+		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
+	}
+	t.Fatalf("could not reach settings row %v", field)
+	return model
+}
+
 func TestSettingsOverlayOpensAndCloses(t *testing.T) {
 	model := loadedModel(t, newScriptedEngine())
 
@@ -31,20 +53,33 @@ func TestSettingsOverlayOpensAndCloses(t *testing.T) {
 	}
 }
 
-func TestSettingsCursorWrapsBothWays(t *testing.T) {
+func TestSettingsNavigationWrapsInsideEachPane(t *testing.T) {
 	model := loadedModel(t, newScriptedEngine())
 	model = press(t, model, runes(","))
 
-	// Against the visible rows, not the enum: not every field is shown at
-	// once any more, and it is the drawn rows the cursor moves through.
+	// The sections pane has focus on open: up from the first section wraps
+	// to the last, and lands on that section's first row.
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyUp})
-	if want := len(model.settingsVisibleFields()) - 1; model.settingsCursor != want {
-		t.Fatalf("cursor after up from row 0 = %d, want %d (wrapped to the last row)", model.settingsCursor, want)
+	if got := model.settingsSection(); got != len(settingsSectionNames)-1 {
+		t.Fatalf("section after up from the first = %d, want the last (%d)", got, len(settingsSectionNames)-1)
+	}
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
+	if model.settingsSection() != 0 || model.settingsCursor != 0 {
+		t.Fatalf("section/cursor after down from the last = %d/%d, want 0/0 (wrapped)", model.settingsSection(), model.settingsCursor)
 	}
 
-	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
-	if model.settingsCursor != 0 {
-		t.Fatalf("cursor after down from the last row = %d, want 0 (wrapped)", model.settingsCursor)
+	// Inside a section, rows wrap within it and never spill into the next.
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
+	if !model.settingsDetail {
+		t.Fatalf("right did not move focus to the rows pane")
+	}
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyUp})
+	if got := model.settingsFieldAt(model.settingsCursor); got != settingsFieldPillEnds {
+		t.Fatalf("row after up from the first Display row = %v, want Pill ends (wrapped inside the section)", got)
+	}
+	model = press(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	if model.settingsDetail || model.overlay != overlaySettings {
+		t.Fatalf("esc in the rows pane should step back to the sections, not close (detail=%v overlay=%v)", model.settingsDetail, model.overlay)
 	}
 }
 
@@ -58,10 +93,7 @@ func TestSettingsTogglesShadowAndIconsAndPersists(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, cfg, save, nil, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes(","))
-	for model.settingsCursor != int(settingsFieldShadow) {
-		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
-	}
+	model = openSettingsAt(t, model, settingsFieldShadow)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
 	if model.shadow {
 		t.Fatalf("shadow = true after toggling, want false")
@@ -90,8 +122,7 @@ func TestSettingsCyclesDensity(t *testing.T) {
 		t.Fatalf("default density = %v, want Compact", model.density)
 	}
 
-	model = press(t, model, runes(","))
-	model = press(t, model, tea.KeyMsg{Type: tea.KeyDown}) // Theme -> Density
+	model = openSettingsAt(t, model, settingsFieldDensity)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
 
 	if model.density != tideui.Comfortable {
@@ -101,10 +132,7 @@ func TestSettingsCyclesDensity(t *testing.T) {
 
 func TestSettingsSeparatesInterruptedTransferRecoveryFromReconnect(t *testing.T) {
 	model := loadedModel(t, newScriptedEngine())
-	model = press(t, model, runes(","))
-	for model.settingsFieldAt(model.settingsCursor) != settingsFieldRecoverInterrupted {
-		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
-	}
+	model = openSettingsAt(t, model, settingsFieldRecoverInterrupted)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyEnter})
 	if model.recoverInterruptedTransfers {
 		t.Fatal("Recover interrupted remained on after toggling")
@@ -122,10 +150,7 @@ func TestSettingsConnectivityCheckTogglesAndReleasesAPause(t *testing.T) {
 	model.connectivity = connectivityState{phase: connectivityPaused}
 	model.transferFailureStreak = 2
 
-	model = press(t, model, runes(","))
-	for model.settingsFieldAt(model.settingsCursor) != settingsFieldCheckConnectivity {
-		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
-	}
+	model = openSettingsAt(t, model, settingsFieldCheckConnectivity)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyEnter})
 
 	if model.checkConnectivity {
@@ -142,10 +167,7 @@ func TestSettingsConnectivityCheckTogglesAndReleasesAPause(t *testing.T) {
 func TestSettingsMaxParallelRespectsDirectionAndClamps(t *testing.T) {
 	model := loadedModel(t, newScriptedEngine())
 	model.maxParallel = 1
-	model = press(t, model, runes(","))
-	for model.settingsCursor != int(settingsFieldMaxParallel) {
-		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
-	}
+	model = openSettingsAt(t, model, settingsFieldMaxParallel)
 
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyLeft})
 	if model.maxParallel != 1 {
@@ -165,10 +187,7 @@ func TestSettingsEditorCyclesAndPersists(t *testing.T) {
 	model := NewModel(localfs.New(), dialer, []session.Target{testTarget}, config.Default(), save, nil, "")
 	model.width, model.height = 120, 36
 
-	model = press(t, model, runes(","))
-	for model.settingsCursor != int(settingsFieldEditor) {
-		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
-	}
+	model = openSettingsAt(t, model, settingsFieldEditor)
 
 	choices := editorChoices()
 	if len(choices) < 2 {
@@ -195,10 +214,7 @@ func TestSettingsThemeCyclesLiveWithoutLeavingSettings(t *testing.T) {
 	if len(themes) < 2 {
 		t.Fatalf("need at least 2 themes to test cycling, got %d", len(themes))
 	}
-	model = press(t, model, runes(","))
-	if model.settingsCursor != int(settingsFieldTheme) {
-		t.Fatalf("expected to start on the Theme row")
-	}
+	model = openSettingsAt(t, model, settingsFieldTheme)
 	start := model.theme.Name
 
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
@@ -227,10 +243,7 @@ func TestSettingsThemeCyclesLiveWithoutLeavingSettings(t *testing.T) {
 
 func TestSettingsThemeRowOpensThePicker(t *testing.T) {
 	model := loadedModel(t, newScriptedEngine())
-	model = press(t, model, runes(","))
-	if model.settingsCursor != int(settingsFieldTheme) {
-		t.Fatalf("expected to start on the Theme row")
-	}
+	model = openSettingsAt(t, model, settingsFieldTheme)
 
 	updated, _ := model.updateKey(tea.KeyMsg{Type: tea.KeyEnter})
 	model = updated.(Model)
@@ -245,7 +258,7 @@ func TestSettingsOverlayRendersEveryRow(t *testing.T) {
 	model = press(t, model, runes(","))
 
 	plain := ansi.Strip(model.View())
-	for _, want := range []string{"settings", "Appearance", "Transfer performance", "Workflow", "Reliability", "Updates", "Theme", "Density", "Shadow", "Icons", "Max Parallel"} {
+	for _, want := range []string{"settings", "DISPLAY", "Transfers", "Connection", "General", "Updates", "Theme", "Density", "Shadow", "Icons", "Pill ends"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("settings overlay is missing %q", want)
 		}
@@ -264,10 +277,7 @@ func TestSettingsPillEndsDefaultToSquareAndPersist(t *testing.T) {
 		t.Fatalf("pills must be square by default")
 	}
 
-	model = press(t, model, runes(","))
-	for model.settingsCursor != int(settingsFieldPillEnds) {
-		model = press(t, model, tea.KeyMsg{Type: tea.KeyDown})
-	}
+	model = openSettingsAt(t, model, settingsFieldPillEnds)
 	model = press(t, model, tea.KeyMsg{Type: tea.KeyRight})
 	if !model.pillRound || model.settingsFieldValue(settingsFieldPillEnds) != "round" {
 		t.Fatalf("right should switch to round ends")
@@ -282,21 +292,19 @@ func TestSettingsPillEndsDefaultToSquareAndPersist(t *testing.T) {
 	}
 }
 
-func TestSettingsListScrollsOnShortTerminals(t *testing.T) {
-	model := loadedModel(t, newScriptedEngine())
-	model.width, model.height = 120, 24
-	model.overlay = overlaySettings
+func TestSettingsRowsScrollOnShortTerminals(t *testing.T) {
+	base := loadedModel(t, newScriptedEngine())
+	base.width, base.height = 120, 24
 
-	model.settingsCursor = 0
-	top := ansi.Strip(model.View())
-	if !strings.Contains(top, "Theme") || strings.Contains(top, "Changelog") {
-		t.Fatalf("with the cursor on the first row the list should start at Theme and not yet show Changelog:\n%s", top)
+	top := ansi.Strip(openSettingsAt(t, base, settingsFieldMaxParallel).View())
+	if !strings.Contains(top, "Max Parallel") || strings.Contains(top, "Scan workers") {
+		t.Fatalf("on the first Transfers row the list should start at Max Parallel and not yet show Scan workers:\n%s", top)
 	}
 
-	model.settingsCursor = len(model.settingsVisibleFields()) - 1
+	model := openSettingsAt(t, base, settingsFieldScanWorkers)
 	bottom := ansi.Strip(model.View())
-	if !strings.Contains(bottom, "Changelog") || strings.Contains(bottom, "Theme") {
-		t.Fatalf("with the cursor on the last row the list should scroll to Changelog:\n%s", bottom)
+	if !strings.Contains(bottom, "Scan workers") || strings.Contains(bottom, "Max Parallel") {
+		t.Fatalf("on the last Transfers row the list should scroll to Scan workers:\n%s", bottom)
 	}
 	if lines := strings.Count(bottom, "\n") + 1; lines > model.height {
 		t.Fatalf("view is %d lines tall on a %d-row terminal", lines, model.height)
