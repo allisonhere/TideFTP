@@ -65,21 +65,21 @@ func (m Model) settingsToggleOn(field settingsField) bool {
 func (m Model) settingsFieldHint(field settingsField) string {
 	switch field {
 	case settingsFieldTheme:
-		return "left and right step through the themes live; enter browses and searches them"
+		return "‹› steps through themes live; enter browses them"
 	case settingsFieldDensity:
-		return "comfortable adds vertical spacing; compact fits more rows"
+		return "comfortable adds spacing; compact fits more rows"
 	case settingsFieldShadow:
 		return "a soft shadow behind dialogs and panels"
 	case settingsFieldIcons:
 		return "file-type icons in the panes; off falls back to plain markers"
 	case settingsFieldPillEnds:
-		return "round needs a Nerd Font or a Powerline-patched one; square works anywhere"
+		return "round needs a Nerd Font or Powerline-patched font"
 	case settingsFieldMaxParallel:
-		return "how many transfers run at once (+ and - change it from the main screen)"
+		return "how many transfers run at once (+ and - also change it)"
 	case settingsFieldConflict:
-		return "what to do when a file already exists at the destination; ask prompts each time"
+		return "what to do when the destination file exists"
 	case settingsFieldVerify:
-		return "compare SHA-256 sums of both ends after each transfer; roughly doubles the read cost"
+		return "compare SHA-256 of both ends after each transfer (doubles the read cost)"
 	case settingsFieldScanLimit:
 		return "the most files a folder scan queues before it stops early"
 	case settingsFieldScanWorkers:
@@ -87,20 +87,20 @@ func (m Model) settingsFieldHint(field settingsField) string {
 	case settingsFieldReconnect:
 		return fmt.Sprintf("redial with backoff after a dropped connection: %d tries over %s", len(reconnectDelays), reconnectWindowLabel())
 	case settingsFieldRecoverInterrupted:
-		return "after a reconnect, resume interrupted transfers whose destination checks out"
+		return "after a reconnect, resume transfers that were interrupted"
 	case settingsFieldCheckConnectivity:
-		return "when transfers fail back to back, check the link and pause the queue instead of failing every file"
+		return "on back-to-back failures, check the link and pause the queue"
 	case settingsFieldEditor:
 		return "what e opens; auto tries $VISUAL, $EDITOR, then git's editor"
 	case settingsFieldNotify:
 		if m.notifyOnComplete && !notify.Available() {
-			return "no notification tool found; install notify-send (Linux) to get them"
+			return "no notification tool found; install notify-send"
 		}
 		return "a desktop notification when the last transfer in the queue finishes"
 	case settingsFieldUpdateCheck:
 		return "look for a newer release each time TideFTP starts"
 	case settingsFieldUpdateStatus:
-		return "enter checks, installs or restarts, depending on where the update is"
+		return "enter checks, installs or restarts, as the update needs"
 	case settingsFieldUpdateIgnore:
 		return "stop announcing this version; a later release still shows"
 	case settingsFieldChangelog:
@@ -154,15 +154,17 @@ func (p settingsPalette) fit(s string, width int) string {
 	return clampView(ansi.Truncate(s, width, ""), width, 1, p.surface)
 }
 
-// settingsBodyRows is the height of the two panes: tall enough for a section
-// to be useful, short enough to leave the app's title and status rows alone.
+// settingsBodyRows is the height of the two panes. The overlay takes the whole
+// screen between the title and status rows, so nothing of the panes behind it
+// shows around it. The panel adds six rows of its own: border, padding, the
+// blank line and hints, padding, border.
 func (m Model) settingsBodyRows() int {
-	return min(21, max(8, m.height-11))
+	return max(6, m.height-8)
 }
 
 func (m Model) renderSettings(renderer tideui.Renderer) *tideui.Overlay {
 	p := m.settingsPaletteFor(renderer)
-	width := min(100, max(44, m.width-6))
+	width := max(44, m.width-2) // the panel is two columns wider than this
 	contentWidth := width - 4
 	leftW := min(18, max(12, contentWidth/4))
 	rightW := contentWidth - leftW - 1
@@ -265,17 +267,14 @@ func (m Model) settingsRows(p settingsPalette, width, section int) (lines []stri
 		if focused {
 			hintFg = p.text
 		}
-		prefix, cont := "  · ", "    "
+		prefix := "  · "
 		if p.plain {
 			prefix = "    "
 		}
-		for n, line := range messageLines(hint, max(8, width-len(prefix))) {
-			lead := prefix
-			if n > 0 {
-				lead = cont
-			}
-			lines = append(lines, p.fit(p.style(hintFg).Faint(!focused).Render(lead+line), width))
-		}
+		// One line, cut with an ellipsis if it does not fit: a hint that
+		// wraps makes the row stack taller than it looks and shoves the
+		// rows below it around as you move.
+		lines = append(lines, p.fit(p.style(hintFg).Faint(!focused).Render(prefix+short(hint, max(8, width-len(prefix)))), width))
 		lines = append(lines, p.fit("", width))
 	}
 	return lines, anchor

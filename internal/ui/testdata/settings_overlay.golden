@@ -1,30 +1,30 @@
    TideFTP    test  test.local:22                              1 queued  tide-night  split 50/50  ▲
-╭────────────────────────────────────────────────╮╭────────────────────────────────────────────────╮
-│L╭─ tideftp · settings ─────────────────────────────────────────────────────────────────────────╮l│
-│m│                                                                                              │ │
-│ │  ▌ DISPLAY         │  Display                                                                │ │
-│ │                    │                                                                         │m│
-│ │    Transfers       │  Theme                   tide-night                                 ‹›  │ │
-│ │                    │  · left and right step through the themes live; enter browses and       │ │
-│ │    Connection      │    searches them                                                        │ │
-│ │                    │                                                                         │ │
-│ │    General         │  Density                 compact                                    ‹›  │ │
-│ │                    │  · comfortable adds vertical spacing; compact fits more rows            │ │
-│ │    Updates         │                                                                         │ │
-│ │                    │  Shadow                  ● on                                           │ │
-│ │                    │  · a soft shadow behind dialogs and panels                              │ │
-│ │                    │                                                                         │ │
-│ │                    │  Icons                   ● on                                           │ │
-│ │                    │  · file-type icons in the panes; off falls back to plain markers        │ │
-│ │                    │                                                                         │ │
-│ │                    │  Pill ends               square                                     ‹›  │ │
-│ │                    │  · round needs a Nerd Font or a Powerline-patched one; square works     │ │
-╰─│                    │    anywhere                                                             │─╯
-╭─│                    │                                                                         │─╮
-│T│                                                                                              │e│
-│ │    up/down section   right edit   esc close                                                  │ │
-│ │                                                                                              │ │
-│ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯ │
-│↑ ▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱  /home/allie/projects/main.go -> /public_html/main.go        50% transferring│
+╭─ tideftp · settings ─────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                  │
+│  ▌ DISPLAY         │  Display                                                                    │
+│                    │                                                                             │
+│    Transfers       │  Theme                   tide-night                                     ‹›  │
+│                    │  · ‹› steps through themes live; enter browses them                         │
+│    Connection      │                                                                             │
+│                    │  Density                 compact                                        ‹›  │
+│    General         │  · comfortable adds spacing; compact fits more rows                         │
+│                    │                                                                             │
+│    Updates         │  Shadow                  ● on                                               │
+│                    │  · a soft shadow behind dialogs and panels                                  │
+│                    │                                                                             │
+│                    │  Icons                   ● on                                               │
+│                    │  · file-type icons in the panes; off falls back to plain markers            │
+│                    │                                                                             │
+│                    │  Pill ends               square                                         ‹›  │
+│                    │  · round needs a Nerd Font or Powerline-patched font                        │
+│                    │                                                                             │
+│                    │                                                                             │
+│                    │                                                                             │
+│                    │                                                                             │
+│                    │                                                                             │
+│                    │                                                                             │
+│                                                                                                  │
+│    up/down section   right edit   esc close                                                      │
+│                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
    ready   tab pane  enter open  space select  u upload  d download  c connect  t theme  shift+arr…
