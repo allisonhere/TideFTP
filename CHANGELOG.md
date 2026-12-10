@@ -128,6 +128,15 @@ feature batches and may change behaviour.
   jump to the first and last row, `ctrl+u`/`ctrl+d` move half a page, and
   `pgup`/`pgdown` now move a full page instead of 10 rows. Right and middle
   clicks no longer move the cursor.
+- **Desktop notification when the queue finishes.** Settings → *Notify when
+  done* (off by default; `notify_on_complete` in `config.toml`) pops a
+  notification once the last transfer ends, with the file count, the total
+  size and how many failed. It waits for a folder scan and for checksum
+  verification to finish, and stays quiet for a batch you canceled. It uses
+  `osascript` on macOS and `notify-send` on Linux; if the tool is missing the
+  row says so and the reason is written to the Log tab.
+- **Settings scrolls on short terminals.** The list now follows the cursor
+  instead of running off the bottom of the screen.
 
 - **Changelog in Settings.** Settings → Updates → Changelog (also in the
   command palette) shows these release notes inside the app, bundled with

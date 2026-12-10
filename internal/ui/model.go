@@ -17,6 +17,7 @@ import (
 	"tideftp/internal/connect"
 	"tideftp/internal/credstore"
 	"tideftp/internal/domain"
+	"tideftp/internal/notify"
 	"tideftp/internal/session"
 	"tideftp/internal/transfer"
 	"tideftp/internal/update"
@@ -318,6 +319,12 @@ type Model struct {
 	// of the time, and reconnectToken retires a superseded one's timers.
 	autoReconnect               bool
 	recoverInterruptedTransfers bool
+	// notifyOnComplete raises a desktop notification when the queue drains
+	// (see notify.go). notifyPending is armed by a finished transfer and
+	// consumed by the announcement; notifier is the seam tests replace.
+	notifyOnComplete bool
+	notifyPending    bool
+	notifier         func(title, body string) error
 	// checkConnectivity probes the link when transfers fail back to back (see
 	// connectivity.go). It is independent of auto-reconnect: it can hold a
 	// queue on a connection that has not dropped yet.
@@ -569,6 +576,8 @@ func NewModel(local vfs.FS, dialer session.Dialer, targets []session.Target, cfg
 		verifyChecksums:             cfg.VerifyChecksums,
 		autoReconnect:               cfg.AutoReconnect,
 		recoverInterruptedTransfers: cfg.RecoverInterruptedTransfers,
+		notifyOnComplete:            cfg.NotifyOnComplete,
+		notifier:                    notify.Send,
 		checkConnectivity:           cfg.CheckConnectivity,
 		defaultConflictPolicy:       parseConflictPolicy(cfg.ConflictPolicy),
 		fileSplit:                   tideui.NewPaneRatio(tideui.PaneRatioOptions{Initial: cfg.Layout.FileSplit, Min: 0.25, Max: 0.75, Step: 0.03}),
@@ -631,6 +640,7 @@ func (m Model) snapshotConfig() config.Config {
 		VerifyChecksums:             m.verifyChecksums,
 		AutoReconnect:               m.autoReconnect,
 		RecoverInterruptedTransfers: m.recoverInterruptedTransfers,
+		NotifyOnComplete:            m.notifyOnComplete,
 		CheckConnectivity:           m.checkConnectivity,
 		ConflictPolicy:              m.defaultConflictKey(),
 		Layout: config.Layout{
@@ -961,6 +971,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// alongside the event pump; while it is in flight startQueuedTransfers
 		// holds the queue, so a dead link is not fed the whole batch.
 		connectivity := m.noteTransferOutcome(msg)
+		if msg.Terminal() && m.notifyOnComplete {
+			m.notifyPending = true
+		}
+		notified := m.queueNotification()
 		m.startQueuedTransfers()
 		m.settleBottomOffset(wasAtBottom)
 		// When a terminal event empties the queue, re-list the panes so the
@@ -972,9 +986,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			settle = m.relistPanes()
 		}
 		if !m.connected() {
-			return m, tea.Batch(verify, settle, connectivity)
+			return m, tea.Batch(verify, settle, connectivity, notified)
 		}
-		return m, tea.Batch(verify, settle, connectivity, waitForTransferEvent(m.engine.Events()))
+		return m, tea.Batch(verify, settle, connectivity, notified, waitForTransferEvent(m.engine.Events()))
 	case connectivityResultMsg:
 		return m, m.applyConnectivityResult(msg)
 	case connectivityRetryMsg:
@@ -983,6 +997,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		wasAtBottom := m.isAtBottomPane()
 		m.applyVerifyDone(msg)
 		m.settleBottomOffset(wasAtBottom)
+		return m, m.queueNotification()
+	case notifyDoneMsg:
+		m.applyNotifyDone(msg)
 		return m, nil
 	case transferStreamClosed:
 		return m, nil
@@ -2704,7 +2721,7 @@ func (m *Model) applyTransferEvent(event transfer.Event) tea.Cmd {
 		row.FinishedAt = time.Now()
 		row.Message = "complete"
 		if m.verifyChecksums {
-			row.Message = "verifying…"
+			row.Message = verifyingMessage
 			if m.statsSampling {
 				m.sampleStats(time.Now())
 			}

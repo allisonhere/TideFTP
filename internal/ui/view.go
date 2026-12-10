@@ -1264,20 +1264,31 @@ func (m Model) renderOverlay(renderer tideui.Renderer) *tideui.Overlay {
 		width := min(60, max(36, m.width-8))
 		contentWidth := width - 4
 		visible := m.settingsVisibleFields()
-		rows := make([]string, 0, len(visible)+6)
-		category := ""
+		lines := make([]string, 0, len(visible)+6)
+		category, cursorLine := "", 0
 		for row, field := range visible {
 			if next := settingsCategory(field); next != category {
 				category = next
-				rows = append(rows, renderer.Styles.DetailMeta.Width(contentWidth).Render(category))
+				lines = append(lines, renderer.Styles.DetailMeta.Width(contentWidth).Render(category))
 			}
-			rows = append(rows, renderer.RenderSoftRow(tideui.SoftRow{
+			if row == m.settingsCursor {
+				cursorLine = len(lines)
+			}
+			lines = append(lines, renderer.RenderSoftRow(tideui.SoftRow{
 				Text:     settingsFieldLabel(field),
 				Suffix:   m.settingsFieldValue(field),
 				Selected: row == m.settingsCursor,
 			}, contentWidth))
 		}
-		rows = append(rows, "", renderer.RenderSoftHints(contentWidth,
+		// The list scrolls with the cursor once it outgrows the terminal,
+		// instead of running off the bottom of the screen. The margin is the
+		// panel's border, padding, hints and the app's own title and status
+		// rows.
+		if maxLines := max(6, m.height-8); len(lines) > maxLines {
+			start := min(max(0, cursorLine-maxLines/2), len(lines)-maxLines)
+			lines = lines[start : start+maxLines]
+		}
+		rows := append(lines, "", renderer.RenderSoftHints(contentWidth,
 			tideui.SoftHint{Key: "up/down", Label: "select"},
 			tideui.SoftHint{Key: "h/l", Label: "change"},
 			tideui.SoftHint{Key: "esc", Label: "close"},

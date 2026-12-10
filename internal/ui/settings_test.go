@@ -281,3 +281,24 @@ func TestSettingsPillEndsDefaultToSquareAndPersist(t *testing.T) {
 		t.Fatalf("a saved round choice must survive a restart")
 	}
 }
+
+func TestSettingsListScrollsOnShortTerminals(t *testing.T) {
+	model := loadedModel(t, newScriptedEngine())
+	model.width, model.height = 120, 24
+	model.overlay = overlaySettings
+
+	model.settingsCursor = 0
+	top := ansi.Strip(model.View())
+	if !strings.Contains(top, "Theme") || strings.Contains(top, "Changelog") {
+		t.Fatalf("with the cursor on the first row the list should start at Theme and not yet show Changelog:\n%s", top)
+	}
+
+	model.settingsCursor = len(model.settingsVisibleFields()) - 1
+	bottom := ansi.Strip(model.View())
+	if !strings.Contains(bottom, "Changelog") || strings.Contains(bottom, "Theme") {
+		t.Fatalf("with the cursor on the last row the list should scroll to Changelog:\n%s", bottom)
+	}
+	if lines := strings.Count(bottom, "\n") + 1; lines > model.height {
+		t.Fatalf("view is %d lines tall on a %d-row terminal", lines, model.height)
+	}
+}

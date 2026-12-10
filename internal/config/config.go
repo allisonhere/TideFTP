@@ -67,6 +67,10 @@ type Config struct {
 	// auto-reconnect. It is separate from AutoReconnect so a user can restore
 	// browsing without restarting work automatically.
 	RecoverInterruptedTransfers bool `toml:"recover_interrupted_transfers"`
+	// NotifyOnComplete raises a desktop notification when the transfer queue
+	// drains. Off by default: it needs notify-send on Linux (osascript on
+	// macOS ships with the OS) and is not everyone's idea of helpful.
+	NotifyOnComplete bool `toml:"notify_on_complete"`
 	// CheckConnectivity probes the connection when transfers fail in a row, so
 	// a dead link pauses the queue with a clear reason instead of failing every
 	// remaining file in turn.

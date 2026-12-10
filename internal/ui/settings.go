@@ -11,6 +11,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/allisonhere/tideui"
+
+	"tideftp/internal/notify"
 )
 
 // settingsField names one row in the settings overlay, in display order.
@@ -31,6 +33,7 @@ const (
 	settingsFieldRecoverInterrupted
 	settingsFieldCheckConnectivity
 	settingsFieldConflict
+	settingsFieldNotify
 	// The update rows sit last so the settings people change often stay at
 	// the top. UpdateStatus is an action row whose meaning depends on the
 	// update state (check / install / restart), and UpdateIgnore only exists
@@ -98,6 +101,8 @@ func settingsFieldLabel(field settingsField) string {
 		return "Connectivity check"
 	case settingsFieldConflict:
 		return "If file exists"
+	case settingsFieldNotify:
+		return "Notify when done"
 	case settingsFieldUpdateCheck:
 		return "Check for updates"
 	case settingsFieldUpdateStatus:
@@ -119,7 +124,7 @@ func settingsCategory(field settingsField) string {
 		return "Appearance"
 	case settingsFieldMaxParallel, settingsFieldScanLimit, settingsFieldScanWorkers:
 		return "Transfer performance"
-	case settingsFieldEditor, settingsFieldConflict:
+	case settingsFieldEditor, settingsFieldConflict, settingsFieldNotify:
 		return "Workflow"
 	case settingsFieldVerify, settingsFieldReconnect, settingsFieldRecoverInterrupted, settingsFieldCheckConnectivity:
 		return "Reliability"
@@ -180,6 +185,14 @@ func (m Model) settingsFieldValue(field settingsField) string {
 			return "ask"
 		}
 		return strings.ToLower(conflictPolicyLabel(*m.defaultConflictPolicy)) + " · no prompt"
+	case settingsFieldNotify:
+		switch {
+		case !m.notifyOnComplete:
+			return "off"
+		case !notify.Available():
+			return "on · no notification tool found"
+		}
+		return "on · when the queue finishes"
 	case settingsFieldUpdateCheck:
 		return settingsToggleChoices[boolToIndex(m.updates.CheckOnStartup)]
 	case settingsFieldUpdateStatus:
@@ -375,6 +388,9 @@ func (m *Model) cycleSettingsField(direction int) tea.Cmd {
 				}
 			}
 		}
+	case settingsFieldNotify:
+		m.notifyOnComplete = !m.notifyOnComplete
+		m.notifyPending = false
 	case settingsFieldConflict:
 		// ask, then each policy in order, wrapping.
 		n := int(conflictPolicyCount) + 1

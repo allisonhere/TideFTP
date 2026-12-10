@@ -14,6 +14,10 @@ import (
 	"tideftp/internal/vfs"
 )
 
+// verifyingMessage is the Message of a finished transfer whose checksum
+// comparison is still running.
+const verifyingMessage = "verifying…"
+
 // verifyDoneMsg reports one completed transfer's checksum comparison.
 type verifyDoneMsg struct {
 	id    int

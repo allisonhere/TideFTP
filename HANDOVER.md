@@ -177,3 +177,14 @@ from `internal/ui`); `internal/ui/about.go` hosts it as `overlayAbout`.
   `go test ./internal/ui -update`.
 - The working tree includes an unrelated untracked `annotator.php`; do not add
   or remove it as part of TideFTP work without checking with its owner.
+
+## Completion notifications
+
+- `notify_on_complete` defaults to off (Settings → *Notify when done*).
+  `internal/notify` shells out to `osascript` (macOS) or `notify-send`
+  (Linux/BSD); text goes in as argv, never spliced into a script.
+- `internal/ui/notify.go`: a finished transfer arms `notifyPending`;
+  `queueNotification` fires once `queueSettled` (no queued/active rows, no scan,
+  no checksum still running) and the batch has a done or failed row. Called
+  from both the transfer-event and `verifyDoneMsg` paths. `Model.notifier` is
+  the test seam.
