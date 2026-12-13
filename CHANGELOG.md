@@ -52,6 +52,12 @@ feature batches and may change behaviour.
 
 ### Fixed
 
+- **SFTP with an ssh agent and a passphrase-protected key (#13).** A locked
+  key in `~/.ssh` stopped the connection with "is passphrase-protected" even
+  when the agent held that key unlocked. The locked file is now skipped when
+  an agent is running and no passphrase was typed. Key files are also offered
+  along with the agent's keys; before, a running agent meant a key file was
+  never tried, typed passphrase or not.
 - **Typing `q` closed the connection form (#11).** Every printable key now
   goes into the field you are typing in.
 - **Pasted line breaks stay out of fields.** A pasted password or host with a

@@ -3,9 +3,11 @@ package sftpsession
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/pem"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
 
 	"tideftp/internal/domain"
 	"tideftp/internal/session"
@@ -134,6 +137,137 @@ func TestDialWithAPassphraseProtectedKey(t *testing.T) {
 	_, err = dialer.Dial(context.Background(), target, session.Credentials{IdentityFile: encPath, KeyPassphrase: "wrong"})
 	if err == nil {
 		t.Fatalf("Dial with the wrong passphrase succeeded")
+	}
+}
+
+// startTestAgent serves an in-memory ssh agent holding the given keys on a
+// unix socket and points SSH_AUTH_SOCK at it for the rest of the test.
+func startTestAgent(t *testing.T, keys ...ed25519.PrivateKey) {
+	t.Helper()
+	keyring := agent.NewKeyring()
+	for _, key := range keys {
+		if err := keyring.Add(agent.AddedKey{PrivateKey: key}); err != nil {
+			t.Fatalf("add key to agent: %v", err)
+		}
+	}
+	// Not t.TempDir(): its path can exceed the length limit of a unix socket.
+	dir, err := os.MkdirTemp("", "agent")
+	if err != nil {
+		t.Fatalf("agent dir: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "agent.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatalf("listen for agent: %v", err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				_ = agent.ServeAgent(keyring, conn)
+			}()
+		}
+	}()
+	t.Setenv("SSH_AUTH_SOCK", socket)
+}
+
+// writeEncryptedKey writes priv to a new file, locked with passphrase.
+func writeEncryptedKey(t *testing.T, priv ed25519.PrivateKey, passphrase string) string {
+	t.Helper()
+	block, err := ssh.MarshalPrivateKeyWithPassphrase(priv, "encrypted test key", []byte(passphrase))
+	if err != nil {
+		t.Fatalf("marshal encrypted key: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "id_ed25519_enc")
+	if err := os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatalf("write encrypted key: %v", err)
+	}
+	return path
+}
+
+// The usual setup: the key on disk is locked, and the agent holds it
+// unlocked. The locked file must not stop the agent from being tried.
+func TestDialWithAnAgentSkipsALockedKeyFile(t *testing.T) {
+	server := startTestServer(t)
+	startTestAgent(t, server.clientKey)
+	encPath := writeEncryptedKey(t, server.clientKey, "hunter2")
+
+	dialer := New(Config{
+		KnownHostsPath: server.knownHostsFile(t),
+		IdentityFiles:  []string{encPath},
+		UseAgent:       true,
+		Timeout:        10 * time.Second,
+	})
+	conn, err := dialer.Dial(context.Background(), targetFor(server), session.Credentials{})
+	if err != nil {
+		t.Fatalf("Dial with the key in the agent and a locked copy on disk: %v", err)
+	}
+	conn.Close()
+}
+
+// A passphrase that was typed is used even though an agent is running: the
+// agent here does not hold the key, so only the decrypted file can log in.
+func TestDialWithAnAgentStillUsesATypedPassphrase(t *testing.T) {
+	server := startTestServer(t)
+	_, _, unrelated := newKeyPair(t)
+	startTestAgent(t, unrelated)
+	encPath := writeEncryptedKey(t, server.clientKey, "hunter2")
+
+	dialer := New(Config{
+		KnownHostsPath: server.knownHostsFile(t),
+		IdentityFiles:  []string{encPath},
+		UseAgent:       true,
+		Timeout:        10 * time.Second,
+	})
+	conn, err := dialer.Dial(context.Background(), targetFor(server), session.Credentials{KeyPassphrase: "hunter2"})
+	if err != nil {
+		t.Fatalf("Dial with a typed passphrase and an agent without the key: %v", err)
+	}
+	conn.Close()
+}
+
+// UseAgent is on by default, so it does not mean an agent is there. With none
+// to fall back on, a locked key is still reported as needing its passphrase.
+func TestDialWithNoAgentRunningReportsALockedKeyFile(t *testing.T) {
+	server := startTestServer(t)
+	t.Setenv("SSH_AUTH_SOCK", "")
+	encPath := writeEncryptedKey(t, server.clientKey, "hunter2")
+
+	dialer := New(Config{
+		KnownHostsPath: server.knownHostsFile(t),
+		IdentityFiles:  []string{encPath},
+		UseAgent:       true,
+	})
+	_, err := dialer.Dial(context.Background(), targetFor(server), session.Credentials{})
+	if err == nil || !strings.Contains(err.Error(), "passphrase-protected") {
+		t.Fatalf("Dial = %v, want an error saying the key is passphrase-protected", err)
+	}
+}
+
+// A key file that is damaged, not locked, is a mistake worth reporting; an
+// agent being available does not make it one to skip quietly.
+func TestDialWithAnAgentStillReportsAMalformedKeyFile(t *testing.T) {
+	server := startTestServer(t)
+	startTestAgent(t, server.clientKey)
+	badPath := filepath.Join(t.TempDir(), "id_broken")
+	if err := os.WriteFile(badPath, []byte("not a private key\n"), 0o600); err != nil {
+		t.Fatalf("write malformed key: %v", err)
+	}
+
+	dialer := New(Config{
+		KnownHostsPath: server.knownHostsFile(t),
+		IdentityFiles:  []string{badPath},
+		UseAgent:       true,
+	})
+	_, err := dialer.Dial(context.Background(), targetFor(server), session.Credentials{})
+	if err == nil || !strings.Contains(err.Error(), "parse "+badPath) {
+		t.Fatalf("Dial = %v, want a parse error naming the key file", err)
 	}
 }
 

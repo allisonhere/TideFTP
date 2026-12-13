@@ -227,12 +227,15 @@ func (d *Dialer) authMethods(creds session.Credentials) ([]ssh.AuthMethod, error
 		useAgent = false
 	}
 
-	var methods []ssh.AuthMethod
+	// agentKeys is nil unless an agent was actually reached, not merely asked
+	// for: UseAgent is on by default, so it says nothing about one running.
+	var agentKeys func() ([]ssh.Signer, error)
 	if useAgent {
-		if method, err := agentAuth(); err == nil {
-			methods = append(methods, method)
+		if signers, err := agentSigners(); err == nil {
+			agentKeys = signers
 		}
 	}
+	var fileKeys []ssh.Signer
 	for _, path := range identityFiles {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -242,13 +245,16 @@ func (d *Dialer) authMethods(creds session.Credentials) ([]ssh.AuthMethod, error
 		}
 		signer, err := ssh.ParsePrivateKey(raw)
 		if err != nil {
-			if useAgent {
-				continue
-			}
-
 			var passphraseErr *ssh.PassphraseMissingError
 			if errors.As(err, &passphraseErr) {
 				if creds.KeyPassphrase == "" {
+					if agentKeys != nil {
+						// The agent may well hold this same key unlocked, so
+						// a locked copy on disk is no reason to give up. Only
+						// with no passphrase typed, though: one that was
+						// typed is meant for this key and is still used.
+						continue
+					}
 					return nil, fmt.Errorf("%s is passphrase-protected; enter its passphrase in the connect form or use an ssh agent", path)
 				}
 				signer, err = ssh.ParsePrivateKeyWithPassphrase(raw, []byte(creds.KeyPassphrase))
@@ -259,7 +265,11 @@ func (d *Dialer) authMethods(creds session.Credentials) ([]ssh.AuthMethod, error
 				return nil, fmt.Errorf("parse %s: %w", path, err)
 			}
 		}
-		methods = append(methods, ssh.PublicKeys(signer))
+		fileKeys = append(fileKeys, signer)
+	}
+	var methods []ssh.AuthMethod
+	if agentKeys != nil || len(fileKeys) > 0 {
+		methods = append(methods, publicKeyAuth(agentKeys, fileKeys))
 	}
 	// Password goes last so the key-based methods are tried first.
 	if password := d.password(creds.Password); password != "" {
@@ -284,7 +294,38 @@ func (d *Dialer) password(override string) string {
 	return os.Getenv(PasswordEnv)
 }
 
-func agentAuth() (ssh.AuthMethod, error) {
+// publicKeyAuth offers the agent's keys and then the key files as one method.
+// It has to be one: an SSH client tries each kind of method only once, so a
+// second "publickey" method after the agent's would never be reached, and a
+// key file would go unused whenever an agent was running.
+func publicKeyAuth(agentKeys func() ([]ssh.Signer, error), fileKeys []ssh.Signer) ssh.AuthMethod {
+	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		var signers []ssh.Signer
+		if agentKeys != nil {
+			held, err := agentKeys()
+			if err != nil && len(fileKeys) == 0 {
+				return nil, err
+			}
+			signers = append(signers, held...)
+		}
+		// A key the agent already holds is not offered a second time from
+		// its file; servers count every offer against a small limit.
+		offered := make(map[string]bool, len(signers))
+		for _, signer := range signers {
+			offered[string(signer.PublicKey().Marshal())] = true
+		}
+		for _, signer := range fileKeys {
+			if !offered[string(signer.PublicKey().Marshal())] {
+				signers = append(signers, signer)
+			}
+		}
+		return signers, nil
+	})
+}
+
+// agentSigners connects to the agent at SSH_AUTH_SOCK and returns the call
+// that lists the keys it holds.
+func agentSigners() (func() ([]ssh.Signer, error), error) {
 	socket := os.Getenv("SSH_AUTH_SOCK")
 	if socket == "" {
 		return nil, errors.New("no ssh agent (SSH_AUTH_SOCK is unset)")
@@ -293,7 +334,7 @@ func agentAuth() (ssh.AuthMethod, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ssh agent: %w", err)
 	}
-	return ssh.PublicKeysCallback(agent.NewClient(conn).Signers), nil
+	return agent.NewClient(conn).Signers, nil
 }
 
 // hostKeyCallback resolves the known_hosts file to verify against: override
