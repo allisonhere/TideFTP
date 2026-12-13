@@ -242,6 +242,10 @@ func (d *Dialer) authMethods(creds session.Credentials) ([]ssh.AuthMethod, error
 		}
 		signer, err := ssh.ParsePrivateKey(raw)
 		if err != nil {
+			if useAgent {
+				continue
+			}
+
 			var passphraseErr *ssh.PassphraseMissingError
 			if errors.As(err, &passphraseErr) {
 				if creds.KeyPassphrase == "" {
