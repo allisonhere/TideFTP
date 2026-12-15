@@ -1,6 +1,6 @@
 module tideftp
 
-go 1.26.6
+go 1.26.12
 
 require (
 	github.com/alecthomas/chroma/v2 v2.27.0
@@ -13,7 +13,7 @@ require (
 	github.com/jlaffaye/ftp v0.2.4
 	github.com/muesli/termenv v0.16.0
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/pkg/sftp v1.13.11
+	github.com/pkg/sftp v1.13.13
 	github.com/zalando/go-keyring v0.2.8
 	goftp.io/server/v2 v2.0.3
 	golang.org/x/crypto v0.56.0
