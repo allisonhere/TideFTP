@@ -54,7 +54,8 @@ feature batches and may change behaviour.
 
 - **Security updates.** TideFTP is now built with Go 1.26.12, which fixes known
   vulnerabilities in Go's standard library, including its TLS and certificate
-  code. The SFTP library is updated too.
+  code. The SFTP library is updated too. Every change is now scanned for known
+  vulnerabilities before release.
 - **SFTP with an ssh agent and a passphrase-protected key (#13).** A locked
   key in `~/.ssh` stopped the connection with "is passphrase-protected" even
   when the agent held that key unlocked. The locked file is now skipped when

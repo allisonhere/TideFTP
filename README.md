@@ -150,6 +150,16 @@ go test -race ./...
 go vet ./...
 ```
 
+CI also runs [`govulncheck`](https://go.dev/doc/security/vuln/) and fails if the
+code can reach a known vulnerability. To run the same scan, use the Go version
+from `go.mod`, which is the one releases are built with. A newer local Go can
+hide problems in the pinned version:
+
+```bash
+go install golang.org/x/vuln/cmd/govulncheck@latest
+GOTOOLCHAIN=go$(awk '$1 == "go" {print $2}' go.mod) govulncheck ./...
+```
+
 The default tests are hermetic. `tideftp --transfer-lab` exercises queue and
 recovery behavior without contacting a real server or writing real transfer
 data.

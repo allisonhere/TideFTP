@@ -170,6 +170,9 @@ from `internal/ui`); `internal/ui/about.go` hosts it as `overlayAbout`.
 ## Verification and useful entry points
 
 - Last full verification: `go test ./...` and `git diff --check` pass.
+- CI's *Vulnerability scan* job runs `govulncheck` with the Go version in
+  `go.mod`, which is also what `release.yml` builds with. If it fails on the
+  standard library, raise the `go` line to the latest patch release.
 - Scripting work: `internal/cli` unit tests (over `fakefs`), real-protocol tests
   in `internal/cli/e2e_test.go` (`go test -short` skips the paced ones),
   `internal/transfer/{copy,limiter}_test.go`, and `internal/testserver`.
